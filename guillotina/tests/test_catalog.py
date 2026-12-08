@@ -4,9 +4,15 @@ from datetime import datetime
 
 import pytest
 
-from guillotina import configure, task_vars
+from guillotina import configure, schema, task_vars
 from guillotina.catalog import index
-from guillotina.catalog.utils import get_index_fields, get_metadata_fields, parse_query
+from guillotina.catalog.utils import (
+    get_index_definition,
+    get_index_fields,
+    get_metadata_fields,
+    iter_indexes,
+    parse_query,
+)
 from guillotina.component import get_adapter, query_utility
 from guillotina.content import Container, Resource, create_content
 from guillotina.directives import index_field
@@ -49,6 +55,16 @@ class CustomItem(Resource):
     """
 
 
+class IRenamedIndexItem(IResource):
+    index_field("renamed_field", index_name="custom_renamed_field", type="keyword")
+    renamed_field = schema.TextLine(required=False)
+
+
+@configure.contenttype(type_name="RenamedIndexItem", schema=IRenamedIndexItem)
+class RenamedIndexItem(Resource):
+    pass
+
+
 async def test_indexed_fields(dummy_guillotina):
     fields = get_index_fields("Item")
     assert "uuid" in fields
@@ -57,6 +73,27 @@ async def test_indexed_fields(dummy_guillotina):
     assert "creation_date" in fields
     metadata = get_metadata_fields("Example")
     assert len(metadata) == 1
+
+
+async def test_iter_indexes_uses_index_name(dummy_guillotina):
+    indexes = dict(iter_indexes(invalidate=True))
+    assert "custom_renamed_field" in indexes
+    assert "renamed_field" not in indexes
+    assert indexes["custom_renamed_field"]["type"] == "keyword"
+    assert get_index_definition("custom_renamed_field")["type"] == "keyword"
+    assert get_index_definition("renamed_field") is None
+    # the cache yields every index exactly once
+    names = [name for name, _ in iter_indexes()]
+    assert len(names) == len(set(names))
+
+
+async def test_get_index_data_uses_index_name(dummy_txn_root):
+    container = await create_content("Container", id="guillotina", title="Guillotina")
+    container.__name__ = "guillotina"
+    ob = await create_content("RenamedIndexItem", id="foobar", renamed_field="value")
+    fields = await ICatalogDataAdapter(ob)()
+    assert fields["custom_renamed_field"] == "value"
+    assert "renamed_field" not in fields
 
 
 async def test_get_index_data(dummy_txn_root):

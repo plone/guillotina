@@ -137,8 +137,8 @@ class ListUsers(ListGroupsOrUsersService):
             "id": obj.get("id"),
             "@id": obj.get("@id"),
             "username": obj.get("id"),
-            "fullname": obj.get("name"),
-            "email": obj.get("email"),
+            "fullname": obj.get("user_name"),
+            "email": obj.get("user_email"),
             "roles": obj.get("user_roles") or [],
             "groups": {"items": groups_obj, "items_total": len(groups_obj)},  # Plone compatibility
             "user_groups": groups,

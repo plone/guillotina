@@ -73,7 +73,7 @@ async def mcp_users_resource(request) -> Dict[str, Any]:
         try:
             query = {
                 "type_name": "User",
-                "_metadata": "id,name,email,user_roles,user_groups",
+                "_metadata": "id,user_name,user_email,user_roles,user_groups",
             }
             result = await catalog.search(container, query)
             users = []
@@ -81,8 +81,8 @@ async def mcp_users_resource(request) -> Dict[str, Any]:
                 users.append(
                     {
                         "id": hit.get("id"),
-                        "name": hit.get("name"),
-                        "email": hit.get("email"),
+                        "name": hit.get("user_name"),
+                        "email": hit.get("user_email"),
                         "roles": hit.get("user_roles", []),
                         "groups": hit.get("user_groups", []),
                     }

@@ -4,10 +4,12 @@ CHANGELOG
 7.1.7 (unreleased)
 ------------------
 
-- dbusers: index ``User`` and ``Group`` fields under their own names (``name``,
-  ``email``, ``users``, ``user_roles``) instead of ``user_name``, ``user_email``,
-  ``group_name``, ``group_users`` and ``group_user_roles``, so ``@search`` can
-  filter on them. Existing containers must be reindexed.
+- Catalog: register indexes under their ``index_name`` when the ``index_field``
+  directive sets one, so the PostgreSQL catalog can search and sort on the key
+  the value is stored under (for example ``user_name``, ``user_email``,
+  ``group_name``, ``group_users`` and ``group_user_roles`` in dbusers).
+- PostgreSQL catalog: treat ``textkeyword`` indexes like ``keyword`` indexes
+  when parsing queries, so ``@search`` no longer fails with an error 500 on them.
   [rboixaderg]
 
 

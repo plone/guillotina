@@ -41,6 +41,18 @@ class Article(content.Resource):
 attaches indexing metadata to the schema. To index a field defined elsewhere,
 use `index_field.apply(IArticle, "title", type="text")` instead.
 
+Pass `index_name` to store and search the value under another key. This avoids
+clashes when two content types index fields with the same name:
+
+```python
+class IUser(interface.Interface):
+    index_field("email", index_name="user_email", type="keyword")
+    email = schema.TextLine(title="Email")
+```
+
+The catalog then indexes the value as `user_email`, and you search it with
+`@search?user_email=foo@bar.com`.
+
 ## Index a computed value
 
 Use `index_field.with_accessor` when the indexed value is not a direct schema

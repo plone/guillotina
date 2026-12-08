@@ -23,62 +23,91 @@ PG_CATALOG_SETTINGS["load_utilities"]["catalog"] = {  # type: ignore
 @pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")
 async def test_search_user(dbusers_requester):
     async with dbusers_requester as requester:
-        # Create a user
         _, status_code = await requester("POST", "/db/guillotina/users", data=json.dumps(settings.user_data))
         assert status_code == 201
-
         _, status_code = await requester(
             "POST", "/db/guillotina/users", data=json.dumps(settings.second_user_data)
         )
         assert status_code == 201
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User")
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=User&_metadata=user_name,user_email"
+        )
         assert status_code == 200
         assert resp["items_total"] == 2
-        assert "name" in resp["items"][0]
-        assert "email" in resp["items"][0]
+        by_id = {item["@name"]: item for item in resp["items"]}
+        assert by_id["foobar"]["user_name"] == "Foobar"
+        assert by_id["foobar"]["user_email"] == "foo@bar.com"
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User&name=user")
+        # textkeyword index: exact match on the index_name key
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=User&user_name=Second user name"
+        )
         assert status_code == 200
-        assert resp["items_total"] == 1
+        assert [item["@name"] for item in resp["items"]] == ["foobar_2"]
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User&name=foobar")
-        assert status_code == 200
-        assert resp["items_total"] == 1
-
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User&name=unknownname")
+        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User&user_name=unknown")
         assert status_code == 200
         assert resp["items_total"] == 0
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=User&email=foo@bar.com")
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=User&user_email=foo@bar.com"
+        )
         assert status_code == 200
-        assert resp["items_total"] == 1
+        assert [item["@name"] for item in resp["items"]] == ["foobar"]
 
         resp, status_code = await requester(
-            "GET", "/db/guillotina/@search?type_name=User&email=no-email@bar.com"
+            "GET", "/db/guillotina/@search?type_name=User&user_email=no-email@bar.com"
         )
         assert status_code == 200
         assert resp["items_total"] == 0
+
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=User&_sort_asc=user_name"
+        )
+        assert status_code == 200
+        assert [item["@name"] for item in resp["items"]] == ["foobar", "foobar_2"]
 
 
 @pytest.mark.app_settings(PG_CATALOG_SETTINGS)
 @pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")
 async def test_search_groups(dbusers_requester):
     async with dbusers_requester as requester:
-        _, status_code = await requester(
-            "POST", "/db/guillotina/groups", data=json.dumps(settings.group_data)
-        )
+        _, status_code = await requester("POST", "/db/guillotina/users", data=json.dumps(settings.user_data))
+        assert status_code == 201
+        group = dict(settings.group_data, users=["foobar"], user_roles=["guillotina.Member"])
+        _, status_code = await requester("POST", "/db/guillotina/groups", data=json.dumps(group))
         assert status_code == 201
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=Group")
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=Group&_metadata=group_name,group_users,group_user_roles"
+        )
         assert status_code == 200
         assert resp["items_total"] == 1
-        assert "name" in resp["items"][0]
+        assert resp["items"][0]["group_name"] == "Foobar Group"
+        assert resp["items"][0]["group_users"] == ["foobar"]
+        assert resp["items"][0]["group_user_roles"] == ["guillotina.Member"]
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=Group&name=foobar")
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=Group&group_name=Foobar Group"
+        )
         assert status_code == 200
         assert resp["items_total"] == 1
 
-        resp, status_code = await requester("GET", "/db/guillotina/@search?type_name=Group&name=unknownname")
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=Group&group_users=foobar"
+        )
+        assert status_code == 200
+        assert resp["items_total"] == 1
+
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=Group&group_user_roles=guillotina.Member"
+        )
+        assert status_code == 200
+        assert resp["items_total"] == 1
+
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=Group&group_users=nobody"
+        )
         assert status_code == 200
         assert resp["items_total"] == 0

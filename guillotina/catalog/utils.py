@@ -67,18 +67,17 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
     """
     if invalidate:
         _cached_indexes.clear()
-    if len(_cached_indexes) > 0:
-        for f, v in _cached_indexes.items():
-            yield f, v
+    if len(_cached_indexes) == 0:
+        # Indexes are keyed by ``index_name`` when the directive sets it, because
+        # that is the key the catalog data adapter stores the value under.
+        indexes: typing.Dict[str, typing.Dict] = {}
+        for type_name, schema in get_utilities_for(IResourceFactory):
+            for field_name, catalog_info in get_index_fields(type_name).items():
+                indexes.setdefault(catalog_info.get("index_name", field_name), catalog_info)
+        _cached_indexes.update(indexes)
 
-    found: typing.List[str] = []
-    for type_name, schema in get_utilities_for(IResourceFactory):
-        for field_name, catalog_info in get_index_fields(type_name).items():
-            if field_name in found:
-                continue
-            yield field_name, catalog_info
-            found.append(field_name)
-            _cached_indexes[field_name] = catalog_info
+    for f, v in list(_cached_indexes.items()):
+        yield f, v
 
 
 def get_index_definition(name):
