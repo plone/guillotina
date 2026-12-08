@@ -10,6 +10,9 @@ CHANGELOG
   ``group_name``, ``group_users`` and ``group_user_roles`` in dbusers).
 - PostgreSQL catalog: treat ``textkeyword`` indexes like ``keyword`` indexes
   when parsing queries, so ``@search`` no longer fails with an error 500 on them.
+- Catalog: rebuild the index caches from the content type registry on every full
+  scan and on a cache miss, so content types registered or replaced at runtime
+  (for example by dyncontent) can be searched.
   [rboixaderg]
 
 

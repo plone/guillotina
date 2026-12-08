@@ -65,22 +65,20 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
         "parent_uuid":"8406d8b94d0e47bfa6cb0a82e531216b"
     }
     """
-    if invalidate:
-        _cached_indexes.clear()
-    for f, v in list(_cached_indexes.items()):
-        yield f, v
-
-    # Always scan the registry too, so content types registered after the cache
-    # was filled are still discovered. Indexes are keyed by ``index_name`` when the
-    # directive sets it, because that is the key the catalog data adapter stores
-    # the value under.
+    # Every full iteration rescans the registry, so content types registered or
+    # replaced after the cache was filled are reflected. Indexes are keyed by
+    # ``index_name`` when the directive sets it, because that is the key the
+    # catalog data adapter stores the value under. The first definition found for
+    # a name wins, and the cache is replaced only once the scan is complete.
+    # ``invalidate`` is kept for backwards compatibility.
+    indexes: typing.Dict[str, typing.Dict] = {}
     for type_name, schema in get_utilities_for(IResourceFactory):
         for field_name, catalog_info in get_index_fields(type_name).items():
-            index_name = catalog_info.get("index_name", field_name)
-            if index_name in _cached_indexes:
-                continue
-            _cached_indexes[index_name] = catalog_info
-            yield index_name, catalog_info
+            indexes.setdefault(catalog_info.get("index_name", field_name), catalog_info)
+    _cached_indexes.clear()
+    _cached_indexes.update(indexes)
+    for name, catalog_info in indexes.items():
+        yield name, catalog_info
 
 
 def get_index_definition(name):

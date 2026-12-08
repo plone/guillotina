@@ -192,17 +192,18 @@ _cached_indexes: typing.Dict[str, BasicJsonIndex] = {}
 
 
 def get_pg_indexes(invalidate=False):
-    if invalidate:
-        _cached_indexes.clear()
-    for field_name, catalog_info in iter_indexes(invalidate=invalidate):
-        if field_name in _cached_indexes:
-            continue
+    # Rebuild from the current index definitions so new or changed content types
+    # are reflected. ``invalidate`` is kept for backwards compatibility.
+    indexes: typing.Dict[str, BasicJsonIndex] = {}
+    for field_name, catalog_info in iter_indexes():
         catalog_type = catalog_info.get("type", "text")
         if catalog_type not in index_mappings:
             index = index_mappings["*"](field_name)
         else:
             index = index_mappings[catalog_type](field_name)
-        _cached_indexes[field_name] = index
+        indexes[field_name] = index
+    _cached_indexes.clear()
+    _cached_indexes.update(indexes)
     return _cached_indexes
 
 
