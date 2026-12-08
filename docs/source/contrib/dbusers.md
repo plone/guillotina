@@ -20,7 +20,7 @@ inside your container.
 Guillotina users holding `guillotina.ContainerAdmin` or
 `guillotina.Manager` permissions can add new users like
 
-```json
+```text
 POST /db/container/users {
     "@type": "User",
     "id": "foobar",
@@ -36,20 +36,20 @@ You can now login to the container with the `foobar` user.
 
 New groups are added likewise
 
-```json
+```text
 POST /db/container/groups {
     "@type": "Group",
     "id": "admins",
     "name": "My Site Admins",
     "description": "My site's admins group",
     "user_roles": ["guillotina.Manager"],
-    "users": ["foobar", "otheradmin"],
+    "users": ["foobar", "otheradmin"]
 }
 ```
 
 ### Management
 
-dbusers follows the same implementation as [plone.restapi](https://plonerestapi.readthedocs.io/en/latest/) for managing users
+dbusers follows the same implementation as [plone.restapi](https://6.docs.plone.org/plone.restapi/docs/source/) for managing users
 
-- [Plone REST API Users](https://plonerestapi.readthedocs.io/en/latest/users.html)
-- [Plone Rest API Groups](https://plonerestapi.readthedocs.io/en/latest/groups.html)
+- [Plone REST API Users](https://6.docs.plone.org/plone.restapi/docs/source/endpoints/users.html)
+- [Plone REST API Groups](https://6.docs.plone.org/plone.restapi/docs/source/endpoints/groups.html)

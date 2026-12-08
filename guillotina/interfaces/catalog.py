@@ -1,8 +1,10 @@
-from .content import IContainer
-from guillotina.db.orm.interfaces import IBaseObject
+import typing
+
 from zope.interface import Interface
 
-import typing
+from guillotina.db.orm.interfaces import IBaseObject
+
+from .content import IContainer
 
 
 class ICatalogUtility(Interface):
@@ -19,6 +21,11 @@ class ICatalogUtility(Interface):
     async def search_raw(context: IBaseObject, query: typing.Any):
         """
         Search raw query
+        """
+
+    async def count(context: IBaseObject, query: typing.Any):
+        """
+        Count query, uses parser to transform query
         """
 
     async def index(container: IContainer, datas):

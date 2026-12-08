@@ -1,22 +1,21 @@
 # -*- coding: utf-8 -*-
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.utils import formatdate
-from guillotina import app_settings
-from guillotina import configure
-from guillotina.component import query_utility
-from guillotina.contrib.mailer import encoding
-from guillotina.contrib.mailer.exceptions import NoEndpointDefinedException
-from guillotina.interfaces import IMailEndpoint
-from guillotina.interfaces import IMailer
-from guillotina.utils import get_random_string
-from guillotina.utils import notice_on_error
-from zope.interface import implementer
-
 import asyncio
 import logging
 import socket
 import time
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formatdate
+from typing import Any, List, Optional, Union
+
+from zope.interface import implementer
+
+from guillotina import app_settings, configure
+from guillotina.component import query_utility
+from guillotina.contrib.mailer import encoding
+from guillotina.contrib.mailer.exceptions import NoEndpointDefinedException
+from guillotina.interfaces import IMailEndpoint, IMailer
+from guillotina.utils import get_random_string, notice_on_error
 
 
 try:
@@ -32,6 +31,12 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+
+def format_address_header(value):
+    if isinstance(value, (list, tuple)):
+        return ", ".join(item for item in value if item)
+    return value
 
 
 @configure.utility(provides=IMailEndpoint, name="smtp")
@@ -99,7 +104,7 @@ class SMTPMailEndpoint(object):
                         await self.connect()
                         await self.queue.put((tries + 1, args))
 
-    async def send(self, sender, recipients, message):
+    async def send(self, sender, recipients: Union[List[str], str], message) -> Any:
         await self.queue.put((0, (sender, recipients, message.as_bytes())))
 
 
@@ -162,7 +167,16 @@ class MailerUtility:
         message.attach(textual_message)
 
     def get_message(
-        self, recipient, subject, sender, message=None, text=None, html=None, message_id=None, attachments=[]
+        self,
+        recipient,
+        subject,
+        sender,
+        message=None,
+        text=None,
+        html=None,
+        message_id=None,
+        attachments=[],
+        cc=None,
     ):
         if message is None:
             message = MIMEMultipart("mixed")
@@ -170,7 +184,10 @@ class MailerUtility:
 
         message["Subject"] = subject
         message["From"] = sender
-        message["To"] = recipient
+        message["To"] = format_address_header(recipient)
+        cc_header = format_address_header(cc)
+        if cc_header:
+            message["Cc"] = cc_header
         if message_id is not None:
             message["Message-Id"] = message_id
         else:
@@ -183,7 +200,7 @@ class MailerUtility:
 
     async def send(
         self,
-        recipient=None,
+        recipient: Union[List[str], str],
         subject=None,
         message=None,
         text=None,
@@ -193,16 +210,36 @@ class MailerUtility:
         endpoint="default",
         priority=3,
         attachments=[],
+        cc: Optional[Union[List[str], str]] = None,
     ):
         if sender is None:
             sender = self.settings.get("default_sender")
         message = self.get_message(
-            recipient, subject, sender, message, text, html, message_id=message_id, attachments=attachments
+            recipient,
+            subject,
+            sender,
+            message,
+            text,
+            html,
+            message_id=message_id,
+            attachments=attachments,
+            cc=cc,
         )
+        recipients = []
+        if isinstance(recipient, str) and recipient:
+            recipients.append(recipient)
+        elif isinstance(recipient, (list, tuple)) and recipient:
+            for recipient_email in recipient:
+                recipients.append(recipient_email)
+        if isinstance(cc, str) and recipient:
+            recipients.append(cc)
+        elif isinstance(cc, (list, tuple)) and recipient:
+            for recipient_email in cc:
+                recipients.append(recipient_email)
         encoding.cleanup_message(message)
         if message["Date"] is None:
             message["Date"] = formatdate()
-        await self._send(sender, recipient, message, endpoint)
+        await self._send(sender, recipients, message, endpoint)
 
     def create_message_id(self, _id=""):
         domain = self.settings["domain"]
@@ -241,7 +278,7 @@ class TestMailerUtility(MailerUtility):
 
     async def send(
         self,
-        recipient=None,
+        recipient: Union[List[str], str],
         subject=None,
         message=None,
         text=None,
@@ -250,8 +287,8 @@ class TestMailerUtility(MailerUtility):
         message_id=None,
         endpoint="default",
         priority=3,
-        immediate=False,
         attachments=[],
+        cc: Optional[Union[List[str], str]] = None,
     ):
         self.mail.append(
             {
@@ -263,7 +300,7 @@ class TestMailerUtility(MailerUtility):
                 "html": html,
                 "message_id": message_id,
                 "endpoint": endpoint,
-                "immediate": immediate,
                 "attachments": attachments,
+                "cc": cc,
             }
         )

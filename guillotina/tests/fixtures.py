@@ -1,35 +1,38 @@
-from async_asgi_testclient import TestClient
-from guillotina import task_vars
-from guillotina import testing
-from guillotina.component import get_utility
-from guillotina.component import globalregistry
-from guillotina.const import ROOT_ID
-from guillotina.const import TRASHED_ID
-from guillotina.db.interfaces import ICockroachStorage
-from guillotina.db.interfaces import IPostgresStorage
-from guillotina.db.storages.cockroach import CockroachStorage
-from guillotina.factory import make_app
-from guillotina.interfaces import IApplication
-from guillotina.interfaces import IDatabase
-from guillotina.tests import mocks
-from guillotina.tests.utils import ContainerRequesterAsyncContextManager
-from guillotina.tests.utils import get_mocked_request
-from guillotina.tests.utils import login
-from guillotina.tests.utils import logout
-from guillotina.tests.utils import wrap_request
-from guillotina.transactions import get_tm
-from guillotina.transactions import transaction
-from guillotina.utils import merge_dicts
+import asyncio
+import gc
+import json
+import os
+import time
+import traceback
 from unittest import mock
 
 import aiohttp
-import asyncio
-import json
-import os
 import pytest
+import pytest_asyncio
+from async_asgi_testclient import TestClient
+
+from guillotina import task_vars, testing
+from guillotina.component import get_utility, globalregistry
+from guillotina.const import ROOT_ID, TRASHED_ID
+from guillotina.db.interfaces import ICockroachStorage, IPostgresStorage
+from guillotina.db.storages.cockroach import CockroachStorage
+from guillotina.factory import make_app
+from guillotina.interfaces import IApplication, IDatabase
+from guillotina.tests import mocks
+from guillotina.tests.utils import (
+    ContainerRequesterAsyncContextManager,
+    get_mocked_request,
+    login,
+    logout,
+    wrap_request,
+)
+from guillotina.transactions import get_tm, transaction
+from guillotina.utils import merge_dicts
+from guillotina.utils.asyncio import cancel_tasks
 
 
 _dir = os.path.dirname(os.path.realpath(__file__))
+_UNFINISHED_TASKS = []
 
 DATABASE = os.environ.get("DATABASE", "DUMMY")
 DB_SCHEMA = os.environ.get("DB_SCHEMA", "public")
@@ -39,6 +42,7 @@ annotations = {
     "test_dbschema": DB_SCHEMA,
     "redis": None,
     "memcached": None,
+    "pg_pasword": "postgres",
 }
 
 
@@ -52,7 +56,7 @@ def base_settings_configurator(settings):
 testing.configure_with(base_settings_configurator)
 
 
-@pytest.yield_fixture
+@pytest.fixture
 def event_loop():
     """Create an instance of the default event loop for each test case."""
     # https://github.com/pytest-dev/pytest-asyncio/issues/30#issuecomment-226947196
@@ -62,9 +66,53 @@ def event_loop():
     res._close = res.close
     res.close = lambda: None
 
-    yield res
+    try:
+        yield res
+    finally:
+        try:
+            if not res.is_running() and not res.is_closed():
+                deadline = time.monotonic() + 5
+                unfinished = _cancel_leftover_tasks(res, timeout=deadline - time.monotonic())
+                res.run_until_complete(res.shutdown_asyncgens())
+                # Async generator finalizers can schedule more tasks.
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    unfinished.extend(_cancel_leftover_tasks(res, timeout=remaining))
+                unfinished.extend(task for task in asyncio.all_tasks(res) if not task.done())
+                gc.collect()
+                _keep_unfinished_tasks(res, unfinished)
+        finally:
+            res._close()
 
-    res._close()
+
+def _cancel_leftover_tasks(loop, timeout):
+    cancelled, unfinished = cancel_tasks(loop, timeout=timeout)
+    for task in cancelled:
+        if task.done() and not task.cancelled():
+            exception = task.exception()
+            if exception is not None:
+                loop.call_exception_handler(
+                    {
+                        "message": "a leftover task failed:\n"
+                        + "".join(
+                            traceback.format_exception(type(exception), exception, exception.__traceback__)
+                        )
+                    }
+                )
+    return unfinished
+
+
+def _keep_unfinished_tasks(loop, tasks=None):
+    unfinished = set(task for task in tasks or [] if not task.done())
+    unfinished.update(task for task in asyncio.all_tasks(loop) if not task.done())
+    if unfinished:
+        _UNFINISHED_TASKS.extend(unfinished)
+        loop.call_exception_handler(
+            {
+                "message": f"{len(unfinished)} leftover task(s) did not finish "
+                "and are kept until the end of the run"
+            }
+        )
 
 
 def get_dummy_settings(pytest_node=None):
@@ -141,6 +189,7 @@ def get_db_settings(pytest_node=None):
 
     settings["databases"]["db"]["storage"] = "postgresql"
     settings["databases"]["db"]["db_schema"] = annotations["test_dbschema"]
+    settings["databases"]["db"]["conn_acquire_timeout"] = 45
 
     settings["databases"]["db"]["dsn"] = {
         "scheme": "postgres",
@@ -148,19 +197,25 @@ def get_db_settings(pytest_node=None):
         "user": "postgres",
         "host": annotations.get("pg_host", "localhost"),
         "port": annotations.get("pg_port", 5432),
-        "password": "",
+        "password": "postgres",
     }
 
     options = dict(
         host=annotations.get("pg_host", "localhost"),
         port=annotations.get("pg_port", 5432),
         dbname=annotations.get("pg_db", "guillotina"),
+        password=annotations.get("pg_password", "postgres"),
     )
     settings = _update_from_pytest_markers(settings, pytest_node)
 
     if annotations["testdatabase"] == "cockroachdb":
         configure_db(settings["databases"]["db"], **options, user="root", storage="cockroach")
-        configure_db(settings["databases"]["db-custom"], **options, user="root", storage="cockroach")
+        configure_db(
+            settings["databases"]["db-custom"],
+            **options,
+            user="root",
+            storage="cockroach",
+        )
         configure_db(settings["storages"]["db"], **options, user="root", storage="cockroach")
     else:
         configure_db(settings["databases"]["db"], **options)
@@ -184,6 +239,7 @@ def db():
 
         annotations["pg_host"] = host
         annotations["pg_port"] = port
+        annotations["pg_password"] = "postgres"
 
         yield host, port  # provide the fixture value
 
@@ -213,7 +269,6 @@ class GuillotinaDBAsgiRequester(object):
         accept="application/json",
         allow_redirects=True,
     ):
-
         value, status, _ = await self.make_request(
             method,
             path,
@@ -300,7 +355,6 @@ class GuillotinaDBHttpRequester(object):
         accept="application/json",
         allow_redirects=True,
     ):
-
         value, status, _ = await self.make_request(
             method,
             path,
@@ -382,7 +436,7 @@ def clear_task_vars():
         getattr(task_vars, var).set(None)
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def dummy_guillotina(event_loop, request):
     globalregistry.reset()
     app = make_app(settings=get_dummy_settings(request.node), loop=event_loop)
@@ -410,8 +464,8 @@ class DummyRequestAsyncContextManager(object):
 
 @pytest.fixture(scope="function")
 def dummy_request(dummy_guillotina, monkeypatch):
-    from guillotina.interfaces import IApplication
     from guillotina.component import get_utility
+    from guillotina.interfaces import IApplication
 
     root = get_utility(IApplication, name="root")
     db = root["db"]
@@ -437,7 +491,7 @@ class RootAsyncContextManager:
         await self.txn.abort()
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def dummy_txn_root(dummy_request):
     return RootAsyncContextManager(dummy_request)
 
@@ -480,7 +534,7 @@ SELECT 'DROP INDEX ' || string_agg(indexrelid::regclass::text, ', ')
                 )
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def app(event_loop, db, request):
     globalregistry.reset()
     settings = get_db_settings(request.node)
@@ -492,7 +546,7 @@ async def app(event_loop, db, request):
 
     from uvicorn import Config, Server
 
-    config = Config(app, host=host, port=port, lifespan="on")
+    config = Config(app, host=host, port=port, lifespan="on", server_header=False)
     server = Server(config=config)
     task = asyncio.ensure_future(server.serve(), loop=event_loop)
 
@@ -512,7 +566,7 @@ async def app(event_loop, db, request):
     clear_task_vars()
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def app_client(event_loop, db, request):
     globalregistry.reset()
     app = make_app(settings=get_db_settings(request.node), loop=event_loop)
@@ -522,20 +576,20 @@ async def app_client(event_loop, db, request):
     clear_task_vars()
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def guillotina_main(app_client):
     app, _ = app_client
     return app
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def guillotina(app_client):
     _, client = app_client
     return GuillotinaDBAsgiRequester(client)
 
 
-@pytest.fixture(scope="function")
-def guillotina_server(app):
+@pytest_asyncio.fixture(scope="function")
+async def guillotina_server(app):
     host, port = app
     return GuillotinaDBHttpRequester(host, port)
 
@@ -550,8 +604,8 @@ def container_install_requester(guillotina, install_addons):
     return ContainerRequesterAsyncContextManager(guillotina, install_addons)
 
 
-@pytest.fixture(scope="function")
-def container_requester_server(guillotina_server):
+@pytest_asyncio.fixture(scope="function")
+async def container_requester_server(guillotina_server):
     return ContainerRequesterAsyncContextManager(guillotina_server)
 
 
@@ -606,7 +660,7 @@ def container_command(db):
     settings = get_db_settings()
     host = settings["databases"]["db"]["dsn"]["host"]
     port = settings["databases"]["db"]["dsn"]["port"]
-    conn = psycopg2.connect(f"dbname=guillotina user=postgres host={host} port={port}")
+    conn = psycopg2.connect(f"dbname=guillotina user=postgres host={host} port={port} password=postgres")
     cur = conn.cursor()
     cur.execute(open(os.path.join(_dir, "data/tables.sql"), "r").read())
     cur.execute("COMMIT;")
@@ -614,7 +668,7 @@ def container_command(db):
     conn.close()
     yield {"settings": settings}
 
-    conn = psycopg2.connect(f"dbname=guillotina user=postgres host={host} port={port}")
+    conn = psycopg2.connect(f"dbname=guillotina user=postgres host={host} port={port} password=postgres")
     cur = conn.cursor()
     cur.execute(
         """
@@ -643,12 +697,12 @@ def memcached_container(memcached):
     annotations["memcached"] = None
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def dbusers_requester(guillotina):
     return ContainerRequesterAsyncContextManager(guillotina, ["dbusers"])
 
 
-@pytest.fixture(scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def metrics_registry():
     import prometheus_client.registry
 

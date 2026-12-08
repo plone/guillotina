@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: [3.7, 3.8, 3.9, '3.10']
+        python-version: ['3.10', '3.11', '3.12']
 
     steps:
       - name: Checkout the repository
@@ -26,7 +26,7 @@ jobs:
       - name: Run pre-checks
         run: |
           flake8 guillotina --config=setup.cfg
-          isort -c -rc guillotina/
+          isort --check-only guillotina/
           black --check --verbose guillotina
   # Job to run tests
   tests:
@@ -34,7 +34,7 @@ jobs:
 
     strategy:
       matrix:
-        python-version: [3.7, 3.8, 3.9, '3.10']
+        python-version: ['3.10', '3.11', '3.12']
         database: ["DUMMY", "postgres", "cockroachdb"]
         db_schema: ["custom", "public"]
         exclude:
@@ -71,7 +71,7 @@ jobs:
 
       - name: Check mypy
         run: |
-          mypy guillotina/
+          mypy --config-file setup.cfg guillotina/
 
       - name: Run tests
         run: |
@@ -81,3 +81,38 @@ jobs:
         uses: codecov/codecov-action@v1
         with:
           file: ./coverage.xml
+
+  docs:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v2
+
+      - name: Setup Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: "3.11"
+
+      - name: Install docs dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r docs-requirements.txt
+          pip install -e .
+
+      - name: Generate LLM and crawler assets
+        run: |
+          python docs/scripts/generate_llms_assets.py
+
+      - name: Build documentation
+        run: |
+          python -m sphinx -b html docs/source docs/build/html
+
+      - name: Validate llms assets
+        run: |
+          python docs/scripts/check_llms_assets.py --html-root docs/build/html
+
+      - name: Check external links
+        continue-on-error: true
+        run: |
+          python -m sphinx -b linkcheck docs/source docs/build/linkcheck

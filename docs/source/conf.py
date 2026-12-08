@@ -30,9 +30,9 @@
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
-import pkg_resources
-from recommonmark.parser import CommonMarkParser
-from recommonmark.transform import AutoStructify
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
+from pathlib import Path
 
 extensions = [
     "sphinx.ext.coverage",
@@ -42,6 +42,7 @@ extensions = [
     "sphinxcontrib.httpexample",
     "guillotina.documentation.sphinx",
     "sphinx_guillotina_theme",
+    "myst_parser",
 ]
 
 # Add any paths that contain templates here, relative to this directory.
@@ -50,7 +51,10 @@ templates_path = ["_templates"]
 # The suffix(es) of source filenames.
 # You can specify multiple suffix as a list of string:
 #
-# source_suffix = ['.rst', '.md']
+source_suffix = {
+    ".rst": "restructuredtext",
+    ".md": "markdown",
+}
 
 # The encoding of source files.
 #
@@ -61,7 +65,7 @@ master_doc = "index"
 
 # General information about the project.
 project = "Guillotina"
-copyright = "2020, Ramon Navarro Bosch & Nathan Van Gheem"
+copyright = "2025, Ramon Navarro Bosch & Nathan Van Gheem"
 author = "Ramon Navarro Bosch & Nathan Van Gheem"
 
 # The version info for the project you're documenting, acts as replacement for
@@ -69,7 +73,10 @@ author = "Ramon Navarro Bosch & Nathan Van Gheem"
 # built documents.
 #
 # The short X.Y version.
-version = pkg_resources.get_distribution("guillotina").version.split(".dev")[0]
+try:
+    version = package_version("guillotina").split(".dev")[0]
+except PackageNotFoundError:
+    version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip().split(".dev")[0]
 # The full version, including alpha/beta/rc tags.
 release = version
 
@@ -78,7 +85,7 @@ release = version
 #
 # This is also used if you do content translation via gettext catalogs.
 # Usually you set "language" from the command line for these cases.
-language = None
+language = "en"
 
 # There are two options for replacing |today|: either, you set today to some
 # non-false value, then it is used:
@@ -132,7 +139,7 @@ todo_include_todos = False
 # a list of builtin themes.
 #
 html_theme = "guillotina"
-html_use_smartypants = False
+smartquotes = False
 
 # Theme options are theme-specific and customize the look and feel of a theme
 # further.  For a list of options available for each theme, see the
@@ -172,7 +179,15 @@ html_static_path = ["_static"]
 # .htaccess) here, relative to this directory. These files are copied
 # directly to the root of the documentation.
 #
-# html_extra_path = []
+html_extra_path = ["_extra"]
+
+# Canonical URL base for generated links and sitemap references.
+html_baseurl = "https://guillotina.readthedocs.io/en/latest/"
+
+# Known examples or external endpoints that should not make docs CI flaky.
+linkcheck_ignore = [
+    r"http://localhost:8080/.*",
+]
 
 # If not None, a 'Last updated on:' timestamp is inserted at every page
 # bottom, using the given strftime format.
@@ -208,7 +223,7 @@ html_static_path = ["_static"]
 
 # If true, links to the reST sources are added to the pages.
 #
-# html_show_sourcelink = True
+html_show_sourcelink = False
 
 # If true, "Created using Sphinx" is shown in the HTML footer. Default is True.
 #
@@ -232,13 +247,13 @@ html_static_path = ["_static"]
 #   'da', 'de', 'en', 'es', 'fi', 'fr', 'h', 'it', 'ja'
 #   'nl', 'no', 'pt', 'ro', 'r', 'sv', 'tr', 'zh'
 #
-# html_search_language = 'en'
+html_search_language = "en"
 
 # A dictionary with options for the search language support, empty by default.
 # 'ja' uses this config value.
 # 'zh' user can custom change `jieba` dictionary path.
 #
-# html_search_options = {'type': 'default'}
+html_search_options = {"type": "default"}
 
 # The name of a javascript file (relative to the configuration directory) that
 # implements a search results scorer. If empty, the default will be used.
@@ -339,10 +354,6 @@ texinfo_documents = [
     )
 ]
 
-source_parsers = {".md": CommonMarkParser}
-
-source_suffix = [".rst", ".md"]
-
 # Documents to append as an appendix to all manuals.
 #
 # texinfo_appendices = []
@@ -358,8 +369,3 @@ source_suffix = [".rst", ".md"]
 # If true, do not generate a @detailmenu in the "Top" node's menu.
 #
 # texinfo_no_detailmenu = False
-
-# At the bottom of conf.py
-def setup(app):
-    app.add_config_value("recommonmark_config", {"auto_toc_tree_section": "Contents"}, True)
-    app.add_transform(AutoStructify)

@@ -1,23 +1,31 @@
-from . import settings
-from guillotina.tests.test_catalog import NOT_POSTGRES
-
 import copy
 import json
+
 import pytest
+import pytest_asyncio
+
+from guillotina.tests.test_catalog import NOT_POSTGRES
+
+from . import settings
 
 
 pytestmark = pytest.mark.asyncio
 
 
-_group = {"name": "foo", "description": "foo description", "@type": "Group", "id": "foo"}
+_group = {
+    "name": "foo",
+    "description": "foo description",
+    "@type": "Group",
+    "id": "foo",
+}
 
 
-@pytest.fixture()
+@pytest_asyncio.fixture()
 async def user_data():
     return settings.user_data.copy()
 
 
-@pytest.fixture()
+@pytest_asyncio.fixture()
 async def second_user_data():
     return settings.second_user_data.copy()
 
@@ -71,9 +79,11 @@ async def test_ensure_crud_groups(dbusers_requester, user_data, second_user_data
         resp, status = await requester("PATCH", "/db/guillotina/@groups/foo", data=json.dumps(data))
         assert status == 204
 
+        # Keep the user in the group
         resp, status = await requester("GET", "/db/guillotina/users/foobar")
         assert resp["user_groups"] == ["foo"]
 
+        # Delete first user and add second user
         data = {"users": {"foobar": False, "foobar_2": True}}
         resp, status = await requester("PATCH", "/db/guillotina/@groups/foo", data=json.dumps(data))
         assert status == 204
@@ -84,6 +94,7 @@ async def test_ensure_crud_groups(dbusers_requester, user_data, second_user_data
         resp, status = await requester("GET", "/db/guillotina/users/foobar_2")
         assert resp["user_groups"] == ["foo"]
 
+        # Delete both users from the group
         data = {"users": {"foobar": False, "foobar_2": False}}
         resp, status = await requester("PATCH", "/db/guillotina/@groups/foo", data=json.dumps(data))
         assert status == 204
@@ -145,9 +156,11 @@ async def test_ensure_crud_groups_using_standard_api(dbusers_requester, user_dat
         resp, status = await requester("PATCH", "/db/guillotina/groups/foo", data=json.dumps(data))
         assert status == 204
 
+        # Keep the user in the group
         resp, status = await requester("GET", "/db/guillotina/users/foobar")
         assert resp["user_groups"] == ["foo"]
 
+        # Delete first user and add second user
         data = {"users": ["foobar_2"]}
         resp, status = await requester("PATCH", "/db/guillotina/groups/foo", data=json.dumps(data))
         assert status == 204
@@ -158,6 +171,7 @@ async def test_ensure_crud_groups_using_standard_api(dbusers_requester, user_dat
         resp, status = await requester("GET", "/db/guillotina/users/foobar_2")
         assert resp["user_groups"] == ["foo"]
 
+        # Delete both users from the group
         data = {"users": []}
         resp, status = await requester("PATCH", "/db/guillotina/groups/foo", data=json.dumps(data))
         assert status == 204
@@ -169,7 +183,7 @@ async def test_ensure_crud_groups_using_standard_api(dbusers_requester, user_dat
         assert resp["user_groups"] == []
 
         # ensure we cannot patch invalid users
-        data = {"users": {"foobarx": True}}
+        data = {"users": ["foobarx"]}
         resp, status = await requester("PATCH", "/db/guillotina/groups/foo", data=json.dumps(data))
         assert status == 412
 
@@ -202,8 +216,11 @@ async def test_list_groups_works_with_catalog(dbusers_requester, user_data):
         assert len(resp) == 1
         assert resp[0]["@name"]
         assert resp[0]["title"]
+        assert resp[0]["groupname"]
+        assert resp[0]["@id"]
         assert isinstance(resp[0]["roles"], list)
         assert isinstance(resp[0]["users"], list)
+        assert isinstance(resp[0]["members"]["items"], list)
 
 
 @pytest.mark.app_settings(settings.DEFAULT_SETTINGS)
@@ -214,3 +231,90 @@ async def test_groups_cannot_be_added_outside_groups_folder(dbusers_requester, u
         assert status_code == 412
         assert resp["reason"] == "notAllowed"
         assert resp["details"] == "Type not allowed to be added here"
+
+
+@pytest.mark.app_settings(settings.DEFAULT_SETTINGS)
+async def test_create_groups_by_endpoint(dbusers_requester, user_data):
+    async with dbusers_requester as requester:
+        payload_groups = {
+            "groupname": "foo_group",
+            "title": "Group",
+            "description": "Foo group",
+            "roles": ["guillotina.Editor"],
+        }
+        resp, status = await requester("POST", "/db/guillotina/@groups", data=json.dumps(payload_groups))
+        assert status == 200
+        resp, status = await requester("GET", f"/db/guillotina/groups/{resp['id']}")
+        assert status == 200
+        resp, status = await requester(
+            "POST",
+            "/db/guillotina/@groups",
+            data=json.dumps(
+                {
+                    "title": "Group2",
+                    "description": "Foo group2",
+                    "roles": ["guillotina.Editor"],
+                }
+            ),
+        )
+        assert status == 200
+
+        resp, status = await requester(
+            "POST",
+            "/db/guillotina/@groups",
+            data=json.dumps(
+                {
+                    "groupname": "foo_group3.,",
+                    "title": "Group3",
+                    "description": "Foo group3",
+                    "roles": ["guillotina.Editor"],
+                }
+            ),
+        )
+        assert status == 412
+        assert resp["message"] == "The group name you entered is not valid"
+
+
+@pytest.mark.app_settings(settings_with_catalog)
+@pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")
+async def test_groups_and_users_endpoints(dbusers_requester, user_data):
+    async with dbusers_requester as requester:
+        group_payload = {
+            "groupname": "testers",
+            "title": "Testers Group",
+            "description": "A group for testing",
+            "roles": ["guillotina.Editor"],
+        }
+        group_resp, group_status = await requester(
+            "POST", "/db/guillotina/@groups", data=json.dumps(group_payload)
+        )
+        assert group_status == 200
+        group_id = group_resp["id"]
+
+        user_resp, user_status = await requester("POST", "/db/guillotina/users", data=json.dumps(user_data))
+        assert user_status == 201
+        user_id = user_resp["@name"]
+
+        patch_payload = {"users": {user_id: True}}
+        resp, status = await requester(
+            "PATCH", f"/db/guillotina/@groups/{group_id}", data=json.dumps(patch_payload)
+        )
+        assert status == 204
+
+        resp, status = await requester("GET", f"/db/guillotina/@groups/{group_id}")
+        assert status == 200
+        assert resp["users"]["items"] == [user_id]
+
+        resp, status = await requester("GET", "/db/guillotina/@groups")
+        assert status == 200
+        assert resp[0]["users"] == [user_id]
+        assert resp[0]["members"]["items"] == [{"id": user_id, "title": user_id}]
+
+        resp, status = await requester("GET", f"/db/guillotina/@users/{user_id}")
+        assert status == 200
+        assert resp["user_groups"] == [group_id]
+
+        resp, status = await requester("GET", "/db/guillotina/@users")
+        assert status == 200
+        assert resp[0]["groups"]["items"] == [{"id": group_id, "title": group_id}]
+        assert resp[0]["user_groups"] == [group_id]

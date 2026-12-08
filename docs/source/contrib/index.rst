@@ -1,6 +1,5 @@
 Contrib packages
 ================
-production
 
 Contents:
 
@@ -17,3 +16,4 @@ Contents:
    swagger
    mailer
    dbusers
+   mcp

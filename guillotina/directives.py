@@ -1,8 +1,7 @@
-from typing import Any
-from zope.interface.interface import Element
-from zope.interface.interface import TAGGED_DATA
-
 import sys
+from typing import Any
+
+from zope.interface.interface import TAGGED_DATA, Element
 
 
 class DirectiveClass(type):
@@ -141,7 +140,7 @@ class index_field(MetadataDictDirective):  # noqa: N801
         kw.setdefault("type", "text")
         if kw.get("type") not in self.allowed_types:
             raise Exception(
-                "Invalid index type {}. Avilable types are: {}".format(name, ", ".join(self.allowed_types))
+                "Invalid index type {}. Available types are: {}".format(name, ", ".join(self.allowed_types))
             )
         return {name: kw}
 

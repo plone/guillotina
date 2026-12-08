@@ -1,9 +1,10 @@
-from . import settings
-
 import copy
 import json
 import os
+
 import pytest
+
+from . import settings
 
 
 pytestmark = pytest.mark.asyncio

@@ -47,7 +47,7 @@ curl --user root:root http://localhost:8080/db/container
 
 Are you new to Guillotina? This is the place to start!
 
-The [quick tour](./quick-tour.html) gives an overview of the major features in Guillotina.
+The {doc}`quick tour <quick-tour>` gives an overview of the major features in Guillotina.
 
 Need help? Join our [Gitter channel](https://gitter.im/plone/guillotina).
 
@@ -105,120 +105,78 @@ if __name__ == "__main__":
 ```
 
 
-## Training / Tutorial
+## Getting Started (Tutorials)
 
-Learn how to use Guillotina by following the [training](./training/index.html "Link to Guillotina trining docs").
+Use this section when you are new to Guillotina and want a guided path.
 
-```eval_rst
+```{eval-rst}
 .. toctree::
    :maxdepth: 2
 
+   quickstart
+   quick-tour
    training/index
 ```
 
-## REST API
+## How-To Guides
 
-After you're up and running, primarily, Guillotina provides a REST API to work with
-and it is what you should become the most familiar with.
+Use this section for task-oriented guides while building and maintaining your app.
 
-Guillotina API structure mirrors the object tree structure. Within the object
-tree structure, there are four major types of objects you'll want to be familiar
-with:
-
-- Application: The root of the tree: `/`
-- Database: A configured database: `/(db)`
-- Container: An main object to add data to: `/(db)/(container)`
-- Content: Item or Folder by default. This is your dynamic object tree you create
-
-The endpoints available around these objects are detailed below:
-
-```eval_rst
-.. toctree::
-   :maxdepth: 1
-   :glob:
-
-   rest/application
-   rest/db
-   rest/container
-   rest/item
-   rest/folder
-   rest/search
-```
-
-## Developer Documentation
-
-After reading quick tour or training section,
-Now you can start hands-on style guide to learn how to use it.
-
-```eval_rst
+```{eval-rst}
 .. toctree::
    :maxdepth: 2
 
-   developer/narrative
-   developer/security
-   developer/roles
-   developer/applications
-   developer/addons
-   developer/services
-   developer/render
-   developer/contenttypes
-   developer/behavior
-   developer/interfaces
-   developer/events
-   developer/commands
-   developer/applicationconfiguration
-   developer/design
-   developer/persistence
-   developer/blob
-   developer/router
-   developer/exceptions
-   developer/fields
-   developer/serialize
-   developer/async_utils
-   developer/component-architecture
-   developer/debugging
+   how-to/index
 ```
 
+## Concepts
 
-## Deploying
+Use this section to understand architecture, security model, and core design choices.
 
-- [Installing Guillotina](./installation/installation.html)
-  is done with pip but if you need to run with docker,
-  [we also have you covered](https://hub.docker.com/r/guillotina/guillotina/).
-- Guillotina has an quite a few
-  [configuration options](./installation/configuration.html)
-  you might be curious about.
-- You can also setup
-  [logging configuration](./installation/logging.html).
-- Finally, you may also need to put Guillotina
-  [behind a proxy](./installation/production.html)
-  when you deploy it.
-
-
-## References
-
-```eval_rst
+```{eval-rst}
 .. toctree::
    :maxdepth: 2
 
+   concepts/index
+```
+
+## Developer Guides
+
+Use this section when extending Guillotina internals, components, and services.
+
+```{eval-rst}
+.. toctree::
+   :maxdepth: 2
+
+   developer/index
+```
+
+## Reference
+
+Use this section for API-level lookups and endpoint behavior.
+
+```{eval-rst}
+.. toctree::
+   :maxdepth: 2
+
+   rest/index
    api/index
 ```
 
-```eval_rst
+## Operations
+
+Use this section for deployment, configuration, and upgrade guidance.
+
+```{eval-rst}
 .. toctree::
    :maxdepth: 2
 
-   migration/index
+   operations/index
 ```
 
-```eval_rst
-.. toctree::
-   :maxdepth: 2
+## Contrib Packages
 
-   installation/index
-```
-
-```eval_rst
+```{eval-rst}
 .. toctree::
    :maxdepth: 2
 
@@ -227,15 +185,22 @@ Now you can start hands-on style guide to learn how to use it.
 
 ## About
 
-- [Read about](./about.html) the rich history of the project
+- {doc}`Read about <about>` the rich history of the project
 
-```eval_rst
+```{eval-rst}
 .. toctree::
    :hidden:
    :glob:
 
+   about
+   quick-tour
+   quickstart
+   concepts/index
+   how-to/index
+   operations/index
+   rest/index
    developer/*
    installation/*
    training/*
-   *
+   training/extending/*
 ```

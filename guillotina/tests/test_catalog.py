@@ -1,28 +1,20 @@
+import json
+import os
 from datetime import datetime
-from guillotina import configure
-from guillotina import task_vars
+
+import pytest
+
+from guillotina import configure, task_vars
 from guillotina.catalog import index
-from guillotina.catalog.utils import get_index_fields
-from guillotina.catalog.utils import get_metadata_fields
-from guillotina.catalog.utils import parse_query
-from guillotina.component import get_adapter
-from guillotina.component import query_utility
-from guillotina.content import Container
-from guillotina.content import create_content
-from guillotina.content import Resource
+from guillotina.catalog.utils import get_index_fields, get_metadata_fields, parse_query
+from guillotina.component import get_adapter, query_utility
+from guillotina.content import Container, Resource, create_content
 from guillotina.directives import index_field
 from guillotina.event import notify
 from guillotina.events import ObjectModifiedEvent
-from guillotina.interfaces import ICatalogDataAdapter
-from guillotina.interfaces import ICatalogUtility
-from guillotina.interfaces import IResource
-from guillotina.interfaces import ISecurityInfo
+from guillotina.interfaces import ICatalogDataAdapter, ICatalogUtility, IResource, ISecurityInfo
 from guillotina.tests import mocks
 from guillotina.tests import utils as test_utils
-
-import json
-import os
-import pytest
 
 
 pytestmark = pytest.mark.asyncio
@@ -188,7 +180,7 @@ async def test_modified_event_gathers_all_index_data(dummy_guillotina):
 
 @pytest.mark.app_settings(PG_CATALOG_SETTINGS)
 @pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")
-async def test_search_endpoint(container_requester):
+async def test_search_count_endpoint(container_requester):
     async with container_requester as requester:
         await requester("POST", "/db/guillotina", data=json.dumps({"@type": "Item"}))
         response, status = await requester("GET", "/db/guillotina/@search")
@@ -203,19 +195,32 @@ async def test_search_endpoint(container_requester):
         )
         assert status == 201
         await requester("POST", "/db/guillotina/folder", data=json.dumps({"@type": "Item"}))
-        await requester("POST", "/db/guillotina/folder2", data=json.dumps({"@type": "Item"}))
+        await requester(
+            "POST", "/db/guillotina/folder2", data=json.dumps({"@type": "Item", "id": "foo_item"})
+        )
         response, status = await requester("GET", "/db/guillotina/@search?type_name=Item")
         assert response["items_total"] == 3
+        response, status = await requester("GET", "/db/guillotina/@count?type_name=Item")
+        assert response == 3
         response, status = await requester("GET", "/db/guillotina/folder/@search?type_name=Item")
         assert response["items_total"] == 1
+        response, status = await requester("GET", "/db/guillotina/folder/@count?type_name=Item")
+        assert status == 200
+        assert response == 1
+        response, status = await requester("GET", "/db/guillotina/folder2/foo_item/@count")
+        assert status == 200
+        assert response == 0
 
 
 @pytest.mark.skipif(not NOT_POSTGRES, reason="Only not PG")
-async def test_search_endpoint_no_pg(container_requester):
+async def test_search_count_endpoint_no_pg(container_requester):
     async with container_requester as requester:
         response, status = await requester("GET", "/db/guillotina/@search")
         assert status == 200
         assert len(response["items"]) == 0
+        response, status = await requester("GET", "/db/guillotina/@count")
+        assert status == 200
+        assert response == 0
 
 
 @pytest.mark.app_settings(PG_CATALOG_SETTINGS)
@@ -644,6 +649,62 @@ async def test_date_query_pg_catalog_sort(container_requester):
                 container, {"creation_date__gt": "1/1/3000", "_sort_asc": "creation_date"}
             )
             assert len(results["items"]) == 0
+
+
+@pytest.mark.app_settings({**PG_CATALOG_SETTINGS, "catalog_max_results": 136})
+@pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")
+@pytest.mark.parametrize("direction", ["asc", "des"])
+@pytest.mark.parametrize("sort_field", ["creation_date", "title", "missing_sort_field"])
+async def test_search_pagination_with_tied_sort_values(container_requester, direction, sort_field):
+    """Pages must not omit or repeat objects sharing the requested sort value."""
+    count = 136
+    page_size = 12
+    async with container_requester as requester:
+        expected_uids = set()
+        for number in range(count):
+            response, status = await requester(
+                "POST",
+                "/db/guillotina/",
+                data=json.dumps(
+                    {
+                        "@type": "Item",
+                        "id": f"performance-{number:03d}",
+                        "title": "Simultaneous performance",
+                        "creation_date": f"2026-10-16T{18 + number % 2}:00:00+00:00",
+                    }
+                ),
+            )
+            assert status == 201
+            expected_uids.add(response["@uid"])
+
+        query = f"/db/guillotina/@search?type_name=Item&_sort_{direction}={sort_field}"
+        if sort_field == "title":
+            # Exercise tied full-text scores as well as tied dates and NULLs.
+            query += "&title=simultaneous"
+        whole, status = await requester("GET", f"{query}&b_size={count}")
+        assert status == 200
+        assert whole["items_total"] == count
+        assert {item["@uid"] for item in whole["items"]} == expected_uids
+        assert len({item["creation_date"] for item in whole["items"]}) == 2
+
+        items = []
+        for offset in range(0, count, page_size):
+            page, status = await requester("GET", f"{query}&b_size={page_size}&b_start={offset}")
+            assert status == 200
+            assert page["items_total"] == count
+            assert len(page["items"]) == min(page_size, count - offset)
+            items.extend(page["items"])
+
+        uids = [item["@uid"] for item in items]
+        missing = expected_uids - set(uids)
+        assert (
+            len(uids) == len(set(uids)) == count
+        ), f"{len(uids)} rows, {len(set(uids))} distinct IDs, {len(missing)} missing"
+        assert set(uids) == expected_uids
+        assert uids == [item["@uid"] for item in whole["items"]]
+        if sort_field == "creation_date":
+            dates = [item["creation_date"] for item in items]
+            assert dates == sorted(dates, reverse=direction == "des")
 
 
 @pytest.mark.app_settings(PG_CATALOG_SETTINGS)

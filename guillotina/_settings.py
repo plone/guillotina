@@ -1,11 +1,10 @@
-from guillotina import interfaces
-from guillotina.db.uid import generate_uid
-from typing import Any
-from typing import Dict
-
 import copy
 import pickle
 import string
+from typing import Any, Dict
+
+from guillotina import interfaces
+from guillotina.db.uid import generate_uid
 
 
 app_settings: Dict[str, Any] = {
@@ -69,6 +68,7 @@ app_settings: Dict[str, Any] = {
         "dbvacuum": "guillotina.commands.vacuum.VacuumCommand",
         "migrate": "guillotina.commands.migrate.MigrateCommand",
         "gen-key": "guillotina.commands.crypto.CryptoCommand",
+        "serve-reload": "guillotina.commands.serve_reload.ServeReloadCommand",
     },
     "json_schema_definitions": {},  # json schemas available to reference in docs
     "default_layer": interfaces.IDefaultLayer,

@@ -1,31 +1,25 @@
+import asyncio
+import concurrent
+import time
 from asyncio import shield
-from contextlib import asynccontextmanager
-from contextlib import contextmanager
-from guillotina import glogging
-from guillotina import metrics
+from contextlib import asynccontextmanager, contextmanager
+
+import asyncpg
+import asyncpg.connection
+import orjson
+from zope.interface import implementer
+
+from guillotina import glogging, metrics
 from guillotina._settings import app_settings
 from guillotina.const import TRASHED_ID
 from guillotina.db.events import StorageCreatedEvent
 from guillotina.db.interfaces import IPostgresStorage
 from guillotina.db.storages.base import BaseStorage
-from guillotina.db.storages.utils import clear_table_name
-from guillotina.db.storages.utils import get_table_definition
-from guillotina.db.storages.utils import register_sql
-from guillotina.db.storages.utils import SQLStatements
+from guillotina.db.storages.utils import SQLStatements, clear_table_name, get_table_definition, register_sql
 from guillotina.db.uid import MAX_UID_LENGTH
 from guillotina.event import notify
-from guillotina.exceptions import ConflictError
-from guillotina.exceptions import ConflictIdOnContainer
-from guillotina.exceptions import TIDConflictError
+from guillotina.exceptions import ConflictError, ConflictIdOnContainer, TIDConflictError
 from guillotina.profile import profilable
-from zope.interface import implementer
-
-import asyncio
-import asyncpg
-import asyncpg.connection
-import concurrent
-import orjson
-import time
 
 
 try:
@@ -373,6 +367,8 @@ class LightweightConnection(asyncpg.connection.Connection):
             sql_reset=False,
             sql_close_all=self._server_caps.sql_close_all,
             plpgsql=self._server_caps.plpgsql,
+            jit=self._server_caps.jit,
+            sql_copy_from_where=self._server_caps.sql_copy_from_where,
         )
 
     async def add_listener(self, channel, callback):

@@ -1,12 +1,11 @@
+import logging
+
 from guillotina import configure
 from guillotina.api.service import Service
 from guillotina.catalog.utils import reindex_in_future
 from guillotina.component import query_utility
-from guillotina.interfaces import ICatalogUtility
-from guillotina.interfaces import IResource
+from guillotina.interfaces import ICatalogUtility, IResource
 from guillotina.response import HTTPServiceUnavailable
-
-import logging
 
 
 logger = logging.getLogger("guillotina")
@@ -96,6 +95,29 @@ async def search_get(context, request):
         raise HTTPServiceUnavailable()
 
     return await search.search(context, dict(request.query))
+
+
+@configure.service(
+    context=IResource,
+    method="GET",
+    permission="guillotina.SearchContent",
+    name="@count",
+    validate=True,
+    parameters=QUERY_PARAMETERS,
+    summary="Make count request",
+    responses={
+        "200": {
+            "description": "Returns a count as a number",
+            "content": {"application/json": {"schema": {"type": "integer"}}},
+        }
+    },
+)
+async def count(context, request):
+    search = query_utility(ICatalogUtility)
+    if search is None:
+        raise HTTPServiceUnavailable()
+
+    return await search.count(context, dict(request.query))
 
 
 @configure.service(

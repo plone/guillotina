@@ -1,15 +1,18 @@
-from . import settings
-from guillotina.tests.test_catalog import NOT_POSTGRES
-
 import copy
 import json
+
 import pytest
+import pytest_asyncio
+
+from guillotina.tests.test_catalog import NOT_POSTGRES
+
+from . import settings
 
 
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.fixture()
+@pytest_asyncio.fixture()
 async def user_data():
     return settings.user_data.copy()
 
@@ -83,7 +86,11 @@ async def test_list_users_works_with_catalog(dbusers_requester, user_data):
         assert resp[0]["@name"] == "foobar"
         assert resp[0]["fullname"] == "Foobar"
         assert resp[0]["email"] == "foo@bar.com"
+        assert resp[0]["@id"] == "http://localhost/db/guillotina/users/foobar"
+        assert resp[0]["username"] == "foobar"
         assert isinstance(resp[0]["roles"], list)
+        assert isinstance(resp[0]["groups"]["items"], list)
+        assert isinstance(resp[0]["user_groups"], list)
 
 
 @pytest.mark.app_settings(settings.DEFAULT_SETTINGS)

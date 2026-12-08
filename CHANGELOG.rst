@@ -1,6 +1,164 @@
 CHANGELOG
 =========
 
+7.1.7 (unreleased)
+------------------
+
+- dbusers: index ``User`` and ``Group`` fields under their own names (``name``,
+  ``email``, ``users``, ``user_roles``) instead of ``user_name``, ``user_email``,
+  ``group_name``, ``group_users`` and ``group_user_roles``, so ``@search`` can
+  filter on them. Existing containers must be reindexed.
+  [rboixaderg]
+
+
+7.1.6 (2026-11-25)
+------------------
+
+- Update ``multidict`` to 6.0.5 so its Python 3.12 wheel can be installed in CI.
+- Cancel and drain pending tasks during test event-loop teardown, including tasks
+  started by async generator finalizers, so their resources can be released before
+  another test reuses the loop's file descriptors.
+
+
+7.1.5 (2026-09-29)
+------------------
+
+- Fix PostgreSQL catalog pagination omitting or repeating objects when sort
+  values tie, by using the object ID as a final ordering key.
+
+
+7.1.4 (2026-08-21)
+------------------
+
+- Docs: Reorganize documentation navigation, add concept/how-to/operations
+  entry points, publish validated LLM discovery assets, and add Context7
+  indexing configuration.
+  [nilbacardit26, rboixaderg]
+- Chore: Update sphinx-guillotina-theme version to 1.0.10
+  [rboixaderg]
+- Chore: restrict MCP version for Python 3.10 and above to ensure compatibility
+  [rboixaderg]
+- MCP: return HTTP 405 on GET and DELETE ``@mcp/protocol`` so Streamable HTTP
+  clients treat the endpoint as JSON-only instead of a missing session.
+  [rboixaderg]
+
+
+7.1.3 (2026-06-24)
+------------------
+
+- MCP: enforce Guillotina content permissions for tools and resources,
+  require ``ViewContent`` for full serialized JSON, isolate cached tool
+  responses by principal/container/context, and invalidate MCP cache on
+  permission changes.
+  [rboixaderg]
+
+
+7.1.2 (2026-05-22)
+------------------
+
+- MCP: remove redundant ``serialize_resource`` and confusing
+  ``notify_modified`` built-in tools. Use ``resolve_path`` with
+  ``include_serialized=true`` for full resource JSON.
+  [rboixaderg]
+- Copy backing file storage when duplicating content with cloud file fields,
+  including dict-valued multi-file fields, so duplicated content does not share
+  mutable file blobs with the source object.
+  [nilbacardit26]
+- Replace the docs build usage of deprecated ``pkg_resources`` with
+  ``importlib.metadata`` and update ``sphinxcontrib-httpexample`` for
+  compatibility with current setuptools.
+  [nilbacardit26]
+
+
+7.1.1 (2026-05-15)
+------------------
+
+- Fix list-valued mailer recipient headers for ``To`` and ``Cc``.
+  [nilbacardit26]
+
+
+7.1.0 (2026-05-07)
+------------------
+
+- BREAKING CHANGE: Drop support for Python 3.8 and 3.9. Guillotina is
+  now tested and supported on Python 3.10, 3.11, and 3.12.
+  [nilbacardit26]
+- Add `guillotina.contrib.mcp` with low-level MCP server integration
+  (`mcp.server.lowlevel`), tool registry utility, MCP services,
+  cache invalidation subscribers, and tests/docs coverage.
+- Optimize MCP `list_children` tool to prefer catalog queries and
+  fallback to `async_items` when catalog is unavailable.
+- Upgrade the pytest stack so the CI test environment stays compatible
+  with the optional MCP SDK and its AnyIO pytest plugin on Python 3.10+.
+  [finalchaz, nilbacardit26]
+
+
+7.0.6 (2025-10-10)
+------------------
+
+- Adding POST @groups endpoint in dbusers
+- Upgrading postgres version when running test in conftest
+- Updating .readthedocs.yml to version 2. Updating docs dependencies,
+  upgrading sphinx to version 8
+  [nilbacardit26]
+- Adding serve-reload command to run the server with auto-reload
+- Updated role definitions in permissions.py to include default values for 'guillotina.Member' and 'guillotina.Manager' to ensure the correct parameters are passed to the role.
+- Modified ListGroups and ListUsers services to include '@id' and 'username' fields in the response.
+- Use the group name as the ID in groups if it is provided.
+- Updated @users and @groups endpoints to adapt them to volto/plone api
+- Fixed updating users in groups in custom and standard API
+  [rboixaderg]
+
+7.0.5 (2025-04-03)
+------------------
+
+- Adding cc argument in mailer's send coroutine
+
+
+7.0.4 (2025-03-25)
+------------------
+
+- Trigger notify event when user_manager folder is created, and also for group_manager.
+- Refactor CockroachDB storage integration to work with the latest version of Cockroach.
+- Upgrade Pillow to the latest version.
+- Upgrade mypy and adjust setup.cfg to improve compatibility with the existing codebase.
+  [nilbacardit26]
+- Integrating the @count endpoint into the catalog interface and
+  implementing the associated functionality for pg catalog.
+  [nilbacardit26]
+
+7.0.3 (2024-10-01)
+------------------
+
+- Calling register and notify when sorting OrderedDicts
+- Calling register and notify when deleting file keys
+  [nilbacardit26]
+
+
+7.0.2 (2024-01-23)
+------------------
+
+- Dummy Release [bloodbare]
+
+
+7.0.1 (2024-01-23)
+------------------
+
+- Being able to use schema.Time [nilbacardit26]
+- Feat: Add metadata info to workflows
+- Fix: Update workflow vocabulary name
+- Feat: Update workflow vocabulary title attribute to use metadata
+  [rboixaderg]
+
+
+7.0.0 (2023-12-06)
+------------------
+
+- BREAKING CHANGE: Passging sql_copy_from_where and jit parameters to
+  asyncpg.connection.ServerCapabilities and pinning asyncpg in
+  requirements to 0.29.0. Dropping 3.7.0 python support
+  [nilbacardit26]
+
 6.4.5 (2023-11-28)
 ------------------
 
@@ -8,12 +166,6 @@ CHANGELOG
   [rboixaderg]
 
 - Chore: Update multidict dependency
-  [rboixaderg]
-
-- Fix: Update group in standard API
-  [rboixaderg]
-
-- Fix: Delete indexed_name property in indexes in User and Group interfaces
   [rboixaderg]
 
 

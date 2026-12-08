@@ -1,10 +1,8 @@
 from guillotina import configure
 from guillotina.api.service import Service
 from guillotina.component import query_adapter
-from guillotina.contrib.workflows.interfaces import IWorkflow
-from guillotina.contrib.workflows.interfaces import IWorkflowBehavior
-from guillotina.interfaces import IAbsoluteURL
-from guillotina.interfaces import IResource
+from guillotina.contrib.workflows.interfaces import IWorkflow, IWorkflowBehavior
+from guillotina.interfaces import IAbsoluteURL, IResource
 
 
 class Workflow(object):
@@ -32,7 +30,11 @@ class WorkflowGET(Service):
             return workflow
         async for action_name, action in workflow_obj.available_actions(self.request):
             workflow["transitions"].append(
-                {"@id": obj_url + "/@workflow/" + action_name, "title": action["title"]}
+                {
+                    "@id": obj_url + "/@workflow/" + action_name,
+                    "title": action["title"],
+                    "metadata": action.get("metadata", {}),
+                }
             )
 
         workflow_obj = query_adapter(self.context, IWorkflowBehavior)
