@@ -87,6 +87,31 @@ async def test_iter_indexes_uses_index_name(dummy_guillotina):
     assert len(names) == len(set(names))
 
 
+async def test_iter_indexes_finds_types_registered_after_cache(dummy_guillotina):
+    from guillotina.component import get_global_components
+    from guillotina.content import ResourceFactory
+    from guillotina.interfaces import IResourceFactory
+
+    class ILateIndexItem(IResource):
+        index_field("late_field", index_name="late_index_name", type="keyword")
+        late_field = schema.TextLine(required=False)
+
+    class LateIndexItem(Resource):
+        pass
+
+    list(iter_indexes(invalidate=True))  # warm the cache
+    factory = ResourceFactory(LateIndexItem, type_name="LateIndexItem", schema=ILateIndexItem, behaviors=[])
+    registry = get_global_components()
+    registry.registerUtility(factory, IResourceFactory, "LateIndexItem")
+    try:
+        names = [name for name, _ in iter_indexes()]
+        assert "late_index_name" in names
+        assert len(names) == len(set(names))
+    finally:
+        registry.unregisterUtility(factory, IResourceFactory, "LateIndexItem")
+        list(iter_indexes(invalidate=True))
+
+
 async def test_get_index_data_uses_index_name(dummy_txn_root):
     container = await create_content("Container", id="guillotina", title="Guillotina")
     container.__name__ = "guillotina"

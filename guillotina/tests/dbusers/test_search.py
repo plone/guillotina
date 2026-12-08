@@ -68,6 +68,12 @@ async def test_search_user(dbusers_requester):
         assert status_code == 200
         assert [item["@name"] for item in resp["items"]] == ["foobar", "foobar_2"]
 
+        resp, status_code = await requester(
+            "GET", "/db/guillotina/@search?type_name=User&_sort_des=user_name"
+        )
+        assert status_code == 200
+        assert [item["@name"] for item in resp["items"]] == ["foobar_2", "foobar"]
+
 
 @pytest.mark.app_settings(PG_CATALOG_SETTINGS)
 @pytest.mark.skipif(NOT_POSTGRES, reason="Only PG")

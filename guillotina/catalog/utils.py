@@ -67,24 +67,28 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
     """
     if invalidate:
         _cached_indexes.clear()
-    if len(_cached_indexes) == 0:
-        # Indexes are keyed by ``index_name`` when the directive sets it, because
-        # that is the key the catalog data adapter stores the value under.
-        indexes: typing.Dict[str, typing.Dict] = {}
-        for type_name, schema in get_utilities_for(IResourceFactory):
-            for field_name, catalog_info in get_index_fields(type_name).items():
-                indexes.setdefault(catalog_info.get("index_name", field_name), catalog_info)
-        _cached_indexes.update(indexes)
-
     for f, v in list(_cached_indexes.items()):
         yield f, v
 
+    # Always scan the registry too, so content types registered after the cache
+    # was filled are still discovered. Indexes are keyed by ``index_name`` when the
+    # directive sets it, because that is the key the catalog data adapter stores
+    # the value under.
+    for type_name, schema in get_utilities_for(IResourceFactory):
+        for field_name, catalog_info in get_index_fields(type_name).items():
+            index_name = catalog_info.get("index_name", field_name)
+            if index_name in _cached_indexes:
+                continue
+            _cached_indexes[index_name] = catalog_info
+            yield index_name, catalog_info
+
 
 def get_index_definition(name):
-    if len(_cached_indexes) == 0:
-        [i for i in iter_indexes()]  # load cache
-    if name in _cached_indexes:
-        return _cached_indexes[name]
+    if name not in _cached_indexes:
+        # a full iteration also registers indexes of content types added later
+        for _ in iter_indexes():
+            pass
+    return _cached_indexes.get(name)
 
 
 def parse_query(context, query, util=None) -> typing.Optional[BasicParsedQueryInfo]:

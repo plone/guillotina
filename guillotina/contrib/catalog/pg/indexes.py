@@ -192,10 +192,11 @@ _cached_indexes: typing.Dict[str, BasicJsonIndex] = {}
 
 
 def get_pg_indexes(invalidate=False):
-    if len(_cached_indexes) > 0:
-        return _cached_indexes
-
-    for field_name, catalog_info in iter_indexes():
+    if invalidate:
+        _cached_indexes.clear()
+    for field_name, catalog_info in iter_indexes(invalidate=invalidate):
+        if field_name in _cached_indexes:
+            continue
         catalog_type = catalog_info.get("type", "text")
         if catalog_type not in index_mappings:
             index = index_mappings["*"](field_name)
@@ -206,7 +207,6 @@ def get_pg_indexes(invalidate=False):
 
 
 def get_pg_index(name):
-    if len(_cached_indexes) == 0:
+    if name not in _cached_indexes:
         get_pg_indexes()
-    if name in _cached_indexes:
-        return _cached_indexes[name]
+    return _cached_indexes.get(name)
