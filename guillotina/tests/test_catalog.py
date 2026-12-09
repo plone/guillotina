@@ -151,6 +151,39 @@ async def test_definition_refresh_updates_pg_cache(dummy_guillotina):
         get_pg_indexes()
 
 
+async def test_pg_lookup_after_replacement_on_definition_cache_hit(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import BooleanIndex, get_pg_index, get_pg_indexes
+
+    unregister = _register_late_factory("keyword")
+    try:
+        # only the definition cache is warm for this index
+        assert get_index_definition("late_index_name")["type"] == "keyword"
+        unregister()
+        unregister = _register_late_factory("boolean")
+        assert get_index_definition("late_index_name")["type"] == "boolean"
+        assert isinstance(get_pg_index("late_index_name"), BooleanIndex)
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
+
+
+async def test_registry_signature_keeps_replaced_factories_alive(dummy_guillotina):
+    from guillotina.catalog import utils
+
+    unregister = _register_late_factory("keyword")
+    try:
+        list(iter_indexes())
+        old = utils._cached_signature[0]["LateIndexItem"]
+        unregister()
+        unregister = _register_late_factory("keyword")
+        assert utils._cached_signature[0]["LateIndexItem"] is old
+        assert utils._registry_signature() != utils._cached_signature
+    finally:
+        unregister()
+        list(iter_indexes())
+
+
 async def test_index_lookups_find_types_registered_after_cache(dummy_guillotina):
     from guillotina.contrib.catalog.pg.indexes import KeywordIndex, get_pg_index, get_pg_indexes
 

@@ -50,10 +50,9 @@ index_generation = 0
 
 
 def _registry_signature():
-    return tuple(
-        frozenset((name, id(utility)) for name, utility in get_utilities_for(interface))
-        for interface in (IResourceFactory, IBehavior)
-    )
+    # Keeps the utilities alive and compares them by identity, so a replaced
+    # factory is detected even if it reuses the address of the old one.
+    return tuple(dict(get_utilities_for(interface)) for interface in (IResourceFactory, IBehavior))
 
 
 def cached_index_definitions():
@@ -99,8 +98,9 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
 
 
 def get_index_definition(name):
-    if name not in _cached_indexes and _registry_signature() != _cached_signature:
-        # A registry change may have introduced this index.
+    if _registry_signature() != _cached_signature:
+        # Content types were added or replaced: the cached definitions may be
+        # missing this index or hold a stale one.
         for _ in iter_indexes():
             pass
     return _cached_indexes.get(name)
