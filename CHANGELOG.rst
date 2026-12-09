@@ -11,8 +11,9 @@ CHANGELOG
 - PostgreSQL catalog: treat ``textkeyword`` indexes like ``keyword`` indexes
   when parsing queries, so ``@search`` no longer fails with an error 500 on them.
 - Catalog: rebuild the index caches from the content type registry on every full
-  scan and on a cache miss, so content types registered or replaced at runtime
-  (for example by dyncontent) can be searched.
+  scan and on a cache miss after registry changes, so content types registered or
+  replaced at runtime (for example by dyncontent) can be searched. Avoid repeated
+  scans for unknown indexes and synchronize PostgreSQL indexes after a rebuild.
   [rboixaderg]
 
 

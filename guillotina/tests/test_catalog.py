@@ -87,7 +87,7 @@ async def test_iter_indexes_uses_index_name(dummy_guillotina):
     assert len(names) == len(set(names))
 
 
-def _register_late_factory(index_type):
+def _register_late_factory(index_type, extra_index=False):
     from guillotina.component import get_global_components
     from guillotina.content import ResourceFactory
     from guillotina.interfaces import IResourceFactory
@@ -95,6 +95,9 @@ def _register_late_factory(index_type):
     class ILateIndexItem(IResource):
         index_field("late_field", index_name="late_index_name", type=index_type)
         late_field = schema.TextLine(required=False)
+
+    if extra_index:
+        index_field.apply(ILateIndexItem, "extra_field", index_name="late_extra_index", type="keyword")
 
     class LateIndexItem(Resource):
         pass
@@ -109,6 +112,43 @@ def _register_late_factory(index_type):
         FACTORY_CACHE.pop("LateIndexItem", None)
 
     return unregister
+
+
+@pytest.mark.parametrize("lookup_name", ["definition", "postgres"])
+async def test_unknown_index_does_not_rescan(dummy_guillotina, monkeypatch, lookup_name):
+    from guillotina.catalog import utils
+    from guillotina.contrib.catalog.pg.indexes import get_pg_index, get_pg_indexes
+
+    get_pg_indexes()
+    calls = []
+    original = utils.get_index_fields
+
+    def spy(type_name):
+        calls.append(type_name)
+        return original(type_name)
+
+    monkeypatch.setattr(utils, "get_index_fields", spy)
+    lookup = get_index_definition if lookup_name == "definition" else get_pg_index
+    assert lookup("unknown_index_one") is None
+    assert lookup("unknown_index_two") is None
+    assert calls == []
+
+
+async def test_definition_refresh_updates_pg_cache(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import BooleanIndex, KeywordIndex, get_pg_index, get_pg_indexes
+
+    unregister = _register_late_factory("keyword")
+    try:
+        get_pg_indexes()
+        assert isinstance(get_pg_index("late_index_name"), KeywordIndex)
+        unregister()
+        unregister = _register_late_factory("boolean", extra_index=True)
+        assert get_index_definition("late_extra_index")["type"] == "keyword"
+        assert isinstance(get_pg_index("late_index_name"), BooleanIndex)
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
 
 
 async def test_index_lookups_find_types_registered_after_cache(dummy_guillotina):

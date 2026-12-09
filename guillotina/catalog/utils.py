@@ -6,7 +6,7 @@ from guillotina.catalog.types import BasicParsedQueryInfo
 from guillotina.component import get_utilities_for, get_utility, query_multi_adapter, query_utility
 from guillotina.content import IResourceFactory, get_all_possible_schemas_for_type
 from guillotina.directives import index_field, merged_tagged_value_dict, merged_tagged_value_list, metadata
-from guillotina.interfaces import ICatalogUtility, ISearchParser
+from guillotina.interfaces import IBehavior, ICatalogUtility, ISearchParser
 from guillotina.transactions import transaction
 from guillotina.utils import execute
 
@@ -45,6 +45,19 @@ async def _reindex_all_content(search, context, security):
 
 
 _cached_indexes: typing.Dict[str, typing.Dict] = {}
+_cached_signature = None
+index_generation = 0
+
+
+def _registry_signature():
+    return tuple(
+        frozenset((name, id(utility)) for name, utility in get_utilities_for(interface))
+        for interface in (IResourceFactory, IBehavior)
+    )
+
+
+def cached_index_definitions():
+    return _cached_indexes.items()
 
 
 def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.Dict]]:
@@ -71,19 +84,23 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
     # catalog data adapter stores the value under. The first definition found for
     # a name wins, and the cache is replaced only once the scan is complete.
     # ``invalidate`` is kept for backwards compatibility.
+    global _cached_signature, index_generation
+    signature = _registry_signature()
     indexes: typing.Dict[str, typing.Dict] = {}
     for type_name, schema in get_utilities_for(IResourceFactory):
         for field_name, catalog_info in get_index_fields(type_name).items():
             indexes.setdefault(catalog_info.get("index_name", field_name), catalog_info)
     _cached_indexes.clear()
     _cached_indexes.update(indexes)
+    _cached_signature = signature
+    index_generation += 1
     for name, catalog_info in indexes.items():
         yield name, catalog_info
 
 
 def get_index_definition(name):
-    if name not in _cached_indexes:
-        # a full iteration also registers indexes of content types added later
+    if name not in _cached_indexes and _registry_signature() != _cached_signature:
+        # A registry change may have introduced this index.
         for _ in iter_indexes():
             pass
     return _cached_indexes.get(name)

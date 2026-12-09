@@ -81,39 +81,52 @@ async def test_search_groups(dbusers_requester):
     async with dbusers_requester as requester:
         _, status_code = await requester("POST", "/db/guillotina/users", data=json.dumps(settings.user_data))
         assert status_code == 201
+        _, status_code = await requester(
+            "POST", "/db/guillotina/users", data=json.dumps(settings.second_user_data)
+        )
+        assert status_code == 201
         group = dict(settings.group_data, users=["foobar"], user_roles=["guillotina.Member"])
         _, status_code = await requester("POST", "/db/guillotina/groups", data=json.dumps(group))
+        assert status_code == 201
+        other_group = dict(
+            settings.group_data,
+            id="other_group",
+            name="Other Group",
+            users=["foobar_2"],
+            user_roles=["guillotina.Owner"],
+        )
+        _, status_code = await requester("POST", "/db/guillotina/groups", data=json.dumps(other_group))
         assert status_code == 201
 
         resp, status_code = await requester(
             "GET", "/db/guillotina/@search?type_name=Group&_metadata=group_name,group_users,group_user_roles"
         )
         assert status_code == 200
-        assert resp["items_total"] == 1
-        assert resp["items"][0]["group_name"] == "Foobar Group"
-        assert resp["items"][0]["group_users"] == ["foobar"]
-        assert resp["items"][0]["group_user_roles"] == ["guillotina.Member"]
+        assert resp["items_total"] == 2
+        by_id = {item["@name"]: item for item in resp["items"]}
+        assert by_id["foobar_group"]["group_name"] == "Foobar Group"
+        assert by_id["foobar_group"]["group_users"] == ["foobar"]
+        assert by_id["foobar_group"]["group_user_roles"] == ["guillotina.Member"]
 
         resp, status_code = await requester(
             "GET", "/db/guillotina/@search?type_name=Group&group_name=Foobar Group"
         )
         assert status_code == 200
-        assert resp["items_total"] == 1
+        assert [item["@name"] for item in resp["items"]] == ["foobar_group"]
 
         resp, status_code = await requester(
             "GET", "/db/guillotina/@search?type_name=Group&group_users=foobar"
         )
         assert status_code == 200
-        assert resp["items_total"] == 1
+        assert [item["@name"] for item in resp["items"]] == ["foobar_group"]
 
         resp, status_code = await requester(
             "GET", "/db/guillotina/@search?type_name=Group&group_user_roles=guillotina.Member"
         )
         assert status_code == 200
-        assert resp["items_total"] == 1
+        assert [item["@name"] for item in resp["items"]] == ["foobar_group"]
 
-        resp, status_code = await requester(
-            "GET", "/db/guillotina/@search?type_name=Group&group_users=nobody"
-        )
-        assert status_code == 200
-        assert resp["items_total"] == 0
+        for key in ("group_name", "group_users", "group_user_roles"):
+            resp, status_code = await requester("GET", f"/db/guillotina/@search?type_name=Group&{key}=nobody")
+            assert status_code == 200
+            assert resp["items_total"] == 0
