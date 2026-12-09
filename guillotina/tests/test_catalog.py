@@ -4,9 +4,15 @@ from datetime import datetime
 
 import pytest
 
-from guillotina import configure, task_vars
+from guillotina import FACTORY_CACHE, configure, schema, task_vars
 from guillotina.catalog import index
-from guillotina.catalog.utils import get_index_fields, get_metadata_fields, parse_query
+from guillotina.catalog.utils import (
+    get_index_definition,
+    get_index_fields,
+    get_metadata_fields,
+    iter_indexes,
+    parse_query,
+)
 from guillotina.component import get_adapter, query_utility
 from guillotina.content import Container, Resource, create_content
 from guillotina.directives import index_field
@@ -49,6 +55,16 @@ class CustomItem(Resource):
     """
 
 
+class IRenamedIndexItem(IResource):
+    index_field("renamed_field", index_name="custom_renamed_field", type="keyword")
+    renamed_field = schema.TextLine(required=False)
+
+
+@configure.contenttype(type_name="RenamedIndexItem", schema=IRenamedIndexItem)
+class RenamedIndexItem(Resource):
+    pass
+
+
 async def test_indexed_fields(dummy_guillotina):
     fields = get_index_fields("Item")
     assert "uuid" in fields
@@ -57,6 +73,165 @@ async def test_indexed_fields(dummy_guillotina):
     assert "creation_date" in fields
     metadata = get_metadata_fields("Example")
     assert len(metadata) == 1
+
+
+async def test_iter_indexes_uses_index_name(dummy_guillotina):
+    indexes = dict(iter_indexes(invalidate=True))
+    assert "custom_renamed_field" in indexes
+    assert "renamed_field" not in indexes
+    assert indexes["custom_renamed_field"]["type"] == "keyword"
+    assert get_index_definition("custom_renamed_field")["type"] == "keyword"
+    assert get_index_definition("renamed_field") is None
+    # the cache yields every index exactly once
+    names = [name for name, _ in iter_indexes()]
+    assert len(names) == len(set(names))
+
+
+def _register_late_factory(index_type, extra_index=False):
+    from guillotina.component import get_global_components
+    from guillotina.content import ResourceFactory
+    from guillotina.interfaces import IResourceFactory
+
+    class ILateIndexItem(IResource):
+        index_field("late_field", index_name="late_index_name", type=index_type)
+        late_field = schema.TextLine(required=False)
+
+    if extra_index:
+        index_field.apply(ILateIndexItem, "extra_field", index_name="late_extra_index", type="keyword")
+
+    class LateIndexItem(Resource):
+        pass
+
+    factory = ResourceFactory(LateIndexItem, type_name="LateIndexItem", schema=ILateIndexItem, behaviors=[])
+    registry = get_global_components()
+    registry.registerUtility(factory, IResourceFactory, "LateIndexItem")
+
+    def unregister():
+        registry.unregisterUtility(factory, IResourceFactory, "LateIndexItem")
+        # same as dyncontent does when it replaces a content type
+        FACTORY_CACHE.pop("LateIndexItem", None)
+
+    return unregister
+
+
+@pytest.mark.parametrize("lookup_name", ["definition", "postgres"])
+async def test_unknown_index_does_not_rescan(dummy_guillotina, monkeypatch, lookup_name):
+    from guillotina.catalog import utils
+    from guillotina.contrib.catalog.pg.indexes import get_pg_index, get_pg_indexes
+
+    get_pg_indexes()
+    calls = []
+    original = utils.get_index_fields
+
+    def spy(type_name):
+        calls.append(type_name)
+        return original(type_name)
+
+    monkeypatch.setattr(utils, "get_index_fields", spy)
+    lookup = get_index_definition if lookup_name == "definition" else get_pg_index
+    assert lookup("unknown_index_one") is None
+    assert lookup("unknown_index_two") is None
+    assert calls == []
+
+
+async def test_definition_refresh_updates_pg_cache(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import BooleanIndex, KeywordIndex, get_pg_index, get_pg_indexes
+
+    unregister = _register_late_factory("keyword")
+    try:
+        get_pg_indexes()
+        assert isinstance(get_pg_index("late_index_name"), KeywordIndex)
+        unregister()
+        unregister = _register_late_factory("boolean", extra_index=True)
+        assert get_index_definition("late_extra_index")["type"] == "keyword"
+        assert isinstance(get_pg_index("late_index_name"), BooleanIndex)
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
+
+
+async def test_pg_lookup_after_replacement_on_definition_cache_hit(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import BooleanIndex, get_pg_index, get_pg_indexes
+
+    unregister = _register_late_factory("keyword")
+    try:
+        # only the definition cache is warm for this index
+        assert get_index_definition("late_index_name")["type"] == "keyword"
+        unregister()
+        unregister = _register_late_factory("boolean")
+        assert get_index_definition("late_index_name")["type"] == "boolean"
+        assert isinstance(get_pg_index("late_index_name"), BooleanIndex)
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
+
+
+async def test_registry_signature_keeps_replaced_factories_alive(dummy_guillotina):
+    from guillotina.catalog import utils
+
+    unregister = _register_late_factory("keyword")
+    try:
+        list(iter_indexes())
+        old = utils._cached_signature[0]["LateIndexItem"]
+        unregister()
+        unregister = _register_late_factory("keyword")
+        assert utils._cached_signature[0]["LateIndexItem"] is old
+        assert utils._registry_signature() != utils._cached_signature
+    finally:
+        unregister()
+        list(iter_indexes())
+
+
+async def test_index_lookups_find_types_registered_after_cache(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import KeywordIndex, get_pg_index, get_pg_indexes
+
+    list(iter_indexes())  # warm both caches
+    get_pg_indexes()
+    unregister = _register_late_factory("keyword")
+    try:
+        # direct lookups, without a full scan first
+        assert get_index_definition("late_index_name")["type"] == "keyword"
+        assert isinstance(get_pg_index("late_index_name"), KeywordIndex)
+        names = [name for name, _ in iter_indexes()]
+        assert "late_index_name" in names
+        assert len(names) == len(set(names))
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
+
+
+async def test_full_scan_refreshes_replaced_types(dummy_guillotina):
+    from guillotina.contrib.catalog.pg.indexes import BooleanIndex, get_pg_index, get_pg_indexes
+
+    unregister = _register_late_factory("keyword")
+    try:
+        assert get_index_definition("late_index_name")["type"] == "keyword"
+        get_pg_indexes()
+    finally:
+        unregister()
+    unregister = _register_late_factory("boolean")
+    try:
+        assert dict(iter_indexes())["late_index_name"]["type"] == "boolean"
+        assert get_index_definition("late_index_name")["type"] == "boolean"
+        get_pg_indexes()
+        assert isinstance(get_pg_index("late_index_name"), BooleanIndex)
+    finally:
+        unregister()
+        list(iter_indexes())
+        get_pg_indexes()
+    assert get_index_definition("late_index_name") is None
+
+
+async def test_get_index_data_uses_index_name(dummy_txn_root):
+    container = await create_content("Container", id="guillotina", title="Guillotina")
+    container.__name__ = "guillotina"
+    ob = await create_content("RenamedIndexItem", id="foobar", renamed_field="value")
+    fields = await ICatalogDataAdapter(ob)()
+    assert fields["custom_renamed_field"] == "value"
+    assert "renamed_field" not in fields
 
 
 async def test_get_index_data(dummy_txn_root):

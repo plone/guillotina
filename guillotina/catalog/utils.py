@@ -6,7 +6,7 @@ from guillotina.catalog.types import BasicParsedQueryInfo
 from guillotina.component import get_utilities_for, get_utility, query_multi_adapter, query_utility
 from guillotina.content import IResourceFactory, get_all_possible_schemas_for_type
 from guillotina.directives import index_field, merged_tagged_value_dict, merged_tagged_value_list, metadata
-from guillotina.interfaces import ICatalogUtility, ISearchParser
+from guillotina.interfaces import IBehavior, ICatalogUtility, ISearchParser
 from guillotina.transactions import transaction
 from guillotina.utils import execute
 
@@ -45,6 +45,18 @@ async def _reindex_all_content(search, context, security):
 
 
 _cached_indexes: typing.Dict[str, typing.Dict] = {}
+_cached_signature = None
+index_generation = 0
+
+
+def _registry_signature():
+    # Keeps the utilities alive and compares them by identity, so a replaced
+    # factory is detected even if it reuses the address of the old one.
+    return tuple(dict(get_utilities_for(interface)) for interface in (IResourceFactory, IBehavior))
+
+
+def cached_index_definitions():
+    return _cached_indexes.items()
 
 
 def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.Dict]]:
@@ -65,27 +77,33 @@ def iter_indexes(invalidate=False) -> typing.Iterator[typing.Tuple[str, typing.D
         "parent_uuid":"8406d8b94d0e47bfa6cb0a82e531216b"
     }
     """
-    if invalidate:
-        _cached_indexes.clear()
-    if len(_cached_indexes) > 0:
-        for f, v in _cached_indexes.items():
-            yield f, v
-
-    found: typing.List[str] = []
+    # Every full iteration rescans the registry, so content types registered or
+    # replaced after the cache was filled are reflected. Indexes are keyed by
+    # ``index_name`` when the directive sets it, because that is the key the
+    # catalog data adapter stores the value under. The first definition found for
+    # a name wins, and the cache is replaced only once the scan is complete.
+    # ``invalidate`` is kept for backwards compatibility.
+    global _cached_signature, index_generation
+    signature = _registry_signature()
+    indexes: typing.Dict[str, typing.Dict] = {}
     for type_name, schema in get_utilities_for(IResourceFactory):
         for field_name, catalog_info in get_index_fields(type_name).items():
-            if field_name in found:
-                continue
-            yield field_name, catalog_info
-            found.append(field_name)
-            _cached_indexes[field_name] = catalog_info
+            indexes.setdefault(catalog_info.get("index_name", field_name), catalog_info)
+    _cached_indexes.clear()
+    _cached_indexes.update(indexes)
+    _cached_signature = signature
+    index_generation += 1
+    for name, catalog_info in indexes.items():
+        yield name, catalog_info
 
 
 def get_index_definition(name):
-    if len(_cached_indexes) == 0:
-        [i for i in iter_indexes()]  # load cache
-    if name in _cached_indexes:
-        return _cached_indexes[name]
+    if _registry_signature() != _cached_signature:
+        # Content types were added or replaced: the cached definitions may be
+        # missing this index or hold a stale one.
+        for _ in iter_indexes():
+            pass
+    return _cached_indexes.get(name)
 
 
 def parse_query(context, query, util=None) -> typing.Optional[BasicParsedQueryInfo]:

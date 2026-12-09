@@ -105,7 +105,7 @@ class Parser(BaseParser):
                 result = True
             else:
                 result = False
-        elif _type == "keyword" and operator not in ("?", "?|", "is not null"):
+        elif _type in ("keyword", "textkeyword") and operator not in ("?", "?|", "is not null"):
             if operator == "!=":
                 operator = "NOT ?"
             else:

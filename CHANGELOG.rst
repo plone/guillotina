@@ -4,7 +4,17 @@ CHANGELOG
 7.1.7 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- Catalog: register indexes under their ``index_name`` when the ``index_field``
+  directive sets one, so the PostgreSQL catalog can search and sort on the key
+  the value is stored under (for example ``user_name``, ``user_email``,
+  ``group_name``, ``group_users`` and ``group_user_roles`` in dbusers).
+- PostgreSQL catalog: treat ``textkeyword`` indexes like ``keyword`` indexes
+  when parsing queries, so ``@search`` no longer fails with an error 500 on them.
+- Catalog: rebuild the index caches from the content type registry on every full
+  scan and on a cache miss after registry changes, so content types registered or
+  replaced at runtime (for example by dyncontent) can be searched. Avoid repeated
+  scans for unknown indexes and synchronize PostgreSQL indexes after a rebuild.
+  [rboixaderg]
 
 
 7.1.6 (2026-11-25)

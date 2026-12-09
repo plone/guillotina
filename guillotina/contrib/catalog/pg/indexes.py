@@ -1,6 +1,6 @@
 import typing
 
-from guillotina.catalog.utils import iter_indexes
+from guillotina.catalog import utils as catalog_utils
 from guillotina.contrib.catalog.pg.utils import sqlq
 from guillotina.db.interfaces import IPostgresStorage
 
@@ -189,24 +189,33 @@ index_mappings = {
 
 
 _cached_indexes: typing.Dict[str, BasicJsonIndex] = {}
+_cached_generation = -1
 
 
-def get_pg_indexes(invalidate=False):
-    if len(_cached_indexes) > 0:
-        return _cached_indexes
-
-    for field_name, catalog_info in iter_indexes():
+def _rebuild_pg_indexes():
+    global _cached_generation
+    indexes: typing.Dict[str, BasicJsonIndex] = {}
+    for field_name, catalog_info in catalog_utils.cached_index_definitions():
         catalog_type = catalog_info.get("type", "text")
         if catalog_type not in index_mappings:
             index = index_mappings["*"](field_name)
         else:
             index = index_mappings[catalog_type](field_name)
-        _cached_indexes[field_name] = index
+        indexes[field_name] = index
+    _cached_indexes.clear()
+    _cached_indexes.update(indexes)
+    _cached_generation = catalog_utils.index_generation
     return _cached_indexes
 
 
+def get_pg_indexes(invalidate=False):
+    # Full iterations continue to refresh definitions, including replacements.
+    list(catalog_utils.iter_indexes(invalidate=invalidate))
+    return _rebuild_pg_indexes()
+
+
 def get_pg_index(name):
-    if len(_cached_indexes) == 0:
-        get_pg_indexes()
-    if name in _cached_indexes:
-        return _cached_indexes[name]
+    catalog_utils.get_index_definition(name)
+    if _cached_generation != catalog_utils.index_generation:
+        _rebuild_pg_indexes()
+    return _cached_indexes.get(name)
