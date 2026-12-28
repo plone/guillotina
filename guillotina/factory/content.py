@@ -8,14 +8,14 @@ from zope.interface import alsoProvides, implementer
 from guillotina._settings import app_settings
 from guillotina.auth.users import RootUser
 from guillotina.auth.validators import hash_password
-from guillotina.component import get_adapter, get_global_components, get_utility, provide_utility
+from guillotina.component import get_global_components, get_utility, provide_utility
 from guillotina.const import ROOT_ID
-from guillotina.db.interfaces import IDatabaseManager, ITransaction, ITransactionManager, IWriter
+from guillotina.db.interfaces import ITransaction, ITransactionManager, IWriter
 from guillotina.db.transaction_manager import TransactionManager
 from guillotina.exceptions import ConflictIdOnContainer
 from guillotina.interfaces import IApplication, IDatabase
 from guillotina.transactions import get_transaction
-from guillotina.utils import apply_coroutine, import_class, lazy_apply, list_or_dict_items, notice_on_error
+from guillotina.utils import apply_coroutine, import_class, lazy_apply, notice_on_error
 
 
 logger = logging.getLogger("guillotina")
@@ -126,15 +126,8 @@ class ApplicationRoot:  # type: ignore
         self._items[key] = value
 
     async def async_get(self, key, default=None, suppress_events=True):
-        if key in self._items:
-            return self._items[key]
-        # check configured storages, see if there is a database registered under this name...
-        for _, config in list_or_dict_items(app_settings["storages"]):
-            manager = config.get("type", config["storage"])
-            factory = get_adapter(self, IDatabaseManager, name=manager, args=[config])
-            if await factory.exists(key):
-                return await factory.get_database(key)
-        return default
+        # HTTP traversal runs before authentication. Resolve only mounted entries here.
+        return self._items.get(key, default)
 
 
 @implementer(IDatabase)

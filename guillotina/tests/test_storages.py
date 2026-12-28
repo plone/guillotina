@@ -49,6 +49,27 @@ async def test_get_database(container_requester):
         await requester("DELETE", "/@storages/db/foobar")
 
 
+async def test_database_requires_explicit_mount(container_requester):
+    async with container_requester as requester:
+        _, status = await requester("POST", "/@storages/db", data=json.dumps({"name": "foobar"}))
+        assert status == 200
+        try:
+            _, status = await requester("GET", "/foobar")
+            assert status == 404
+            assert "foobar" not in requester.root
+
+            _, status = await requester("GET", "/@storages/db/foobar", authenticated=False)
+            assert status in (401, 403)
+            assert "foobar" not in requester.root
+
+            _, status = await requester("GET", "/@storages/db/foobar")
+            assert status == 200
+            _, status = await requester("GET", "/foobar")
+            assert status == 200
+        finally:
+            await requester("DELETE", "/@storages/db/foobar")
+
+
 async def test_delete_database(container_requester):
     async with container_requester as requester:
         await requester("POST", "/@storages/db", data=json.dumps({"name": "foobar"}))
@@ -95,6 +116,11 @@ async def test_storage_exists(db, guillotina_main):
 async def test_get_dsn_from_url():
     factory = CockroachDatabaseManager(None, {"dsn": "postgresql://root@127.0.0.1:26257?sslmode=disable"})
     assert factory.get_dsn("foobar") == "postgresql://root@127.0.0.1:26257/foobar?sslmode=disable"
+
+
+async def test_database_name_is_quoted_without_changing_connection_options():
+    factory = CockroachDatabaseManager(None, {"dsn": "postgresql://root@localhost/base?sslmode=require"})
+    assert factory.get_dsn("QA database") == "postgresql://root@localhost/QA%20database?sslmode=require"
 
 
 async def test_get_internal_database(db, guillotina_main):

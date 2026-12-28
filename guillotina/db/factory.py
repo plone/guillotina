@@ -1,6 +1,7 @@
 import string
 from copy import deepcopy
 from typing import List
+from urllib.parse import quote, urlsplit
 
 import asyncpg
 
@@ -124,17 +125,14 @@ class PostgresqlDatabaseManager:
         if isinstance(self.config["dsn"], str):
             dsn = self.config["dsn"]
         else:
-            if "dbname" in self.config["dsn"]:
-                del self.config["dsn"]["dbname"]
-            dsn = _convert_dsn(self.config["dsn"])
-        if name is not None:
-            params = None
-            if "?" in dsn:
-                dsn, _, params = dsn.partition("?")
-            dsn = dsn.strip("/") + "/" + name
-            if params is not None:
-                dsn += "?" + params
-        return dsn
+            config = dict(self.config["dsn"])
+            config.pop("dbname", None)
+            dsn = _convert_dsn(config)
+        if name is None:
+            return dsn
+        if not name or "\x00" in name:
+            raise ValueError("Invalid database name")
+        return urlsplit(dsn)._replace(path="/" + quote(name, safe="")).geturl()
 
     async def get_connection(self, name: str = None) -> asyncpg.connection.Connection:
         connection_options = _get_connection_options(self.config)

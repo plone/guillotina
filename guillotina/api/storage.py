@@ -100,5 +100,7 @@ async def get_db(context, request):
     manager = config.get("type", config["storage"])
     factory = get_adapter(context, IDatabaseManager, name=manager, args=[config])
     db_id = request.matchdict["db_id"]
+    if db_id not in await factory.get_names():
+        raise HTTPNotFound(content={"reason": "Database is not available in this storage"})
     db = await factory.get_database(db_id)
     return {"id": db.id, "storage_id": storage_id, "type": config["storage"]}
