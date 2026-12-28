@@ -6,6 +6,9 @@ CHANGELOG
 
 - Reject duplicate content UIDs during creation instead of updating an existing
   record. New content can still use an explicit, unused UID.
+- Require authenticated payloads for distributed object caching and pub/sub.
+  Configure a shared ``G_BROKER_SIGNING_KEY`` before upgrading those workers
+  together. Redis also supports an authenticated TLS URL via ``G_REDIS__URL``.
 
 
 7.1.6 (2026-11-25)

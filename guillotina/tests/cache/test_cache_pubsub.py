@@ -1,11 +1,10 @@
 import asyncio
-import pickle
 
 import pytest
 
 from guillotina import app_settings
 from guillotina.component import get_utility
-from guillotina.contrib.cache import CACHE_PREFIX, serialize
+from guillotina.contrib.cache import CACHE_PREFIX
 from guillotina.contrib.cache.strategy import BasicCache
 from guillotina.interfaces import ICacheUtility
 from guillotina.tests import mocks
@@ -45,7 +44,7 @@ async def test_invalidate_object(redis_container, guillotina_main):
     await rcache.set("foobar", oid=content.__uuid__)
 
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
-    assert serialize.loads(await driver.get(CACHE_PREFIX + "root-" + content.__uuid__)) == "foobar"
+    assert await driver.get(CACHE_PREFIX + "root-" + content.__uuid__) is not None
     assert util._memory_cache.get("root-" + content.__uuid__) == "foobar"
     assert await rcache.get(oid=content.__uuid__) == "foobar"
 
@@ -71,17 +70,16 @@ async def test_subscriber_invalidates(redis_container, guillotina_main):
     await rcache.set("foobar", oid=content.__uuid__)
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
 
-    assert serialize.loads(await driver.get(CACHE_PREFIX + "root-" + content.__uuid__)) == "foobar"
+    assert await driver.get(CACHE_PREFIX + "root-" + content.__uuid__) is not None
     assert util._memory_cache.get("root-" + content.__uuid__) == "foobar"
     assert await rcache.get(oid=content.__uuid__) == "foobar"
 
     assert "root-" + content.__uuid__ in util._memory_cache
 
-    await driver.publish(
+    await util._subscriber.publish(
         app_settings["cache"]["updates_channel"],
-        pickle.dumps(
-            {"data": serialize.dumps({"tid": 32423, "keys": ["root-" + content.__uuid__]}), "ruid": "nonce"}
-        ),
+        "nonce",
+        {"tid": 32423, "keys": ["root-" + content.__uuid__]},
     )
     await asyncio.sleep(1)  # should be enough for pub/sub to finish
     assert "root-" + content.__uuid__ not in util._memory_cache
@@ -105,7 +103,7 @@ async def test_subscriber_ignores_trsn_on_invalidate(redis_container, guillotina
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
 
     await rcache.set("foobar", oid=content.__uuid__)
-    assert serialize.loads(await driver.get(CACHE_PREFIX + "root-" + content.__uuid__)) == "foobar"
+    assert await driver.get(CACHE_PREFIX + "root-" + content.__uuid__) is not None
     assert util._memory_cache.get("root-" + content.__uuid__) == "foobar"
     assert await rcache.get(oid=content.__uuid__) == "foobar"
 
@@ -113,11 +111,10 @@ async def test_subscriber_ignores_trsn_on_invalidate(redis_container, guillotina
 
     util.ignore_tid(5555)
 
-    await driver.publish(
+    await util._subscriber.publish(
         app_settings["cache"]["updates_channel"],
-        pickle.dumps(
-            {"data": serialize.dumps({"tid": 5555, "keys": ["root-" + content.__uuid__]}), "ruid": "nonce"}
-        ),
+        "nonce",
+        {"tid": 5555, "keys": ["root-" + content.__uuid__]},
     )
     await asyncio.sleep(1)  # should be enough for pub/sub to finish
     # should still be there because we set to ignore this tid

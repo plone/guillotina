@@ -74,7 +74,9 @@ class RedisDriver:
     @backoff.on_exception(backoff.expo, (OSError,), max_time=30, max_tries=4)
     async def _connect(self):
         settings = app_settings["redis"]
-        self._conn_pool = aioredis.ConnectionPool.from_url(f"redis://{settings['host']}:{settings['port']}")
+        url = settings.get("url") or f"redis://{settings['host']}:{settings['port']}"
+        options = {"ssl_check_hostname": True} if url.startswith("rediss://") else {}
+        self._conn_pool = aioredis.ConnectionPool.from_url(url, **options)
         self._pool = aioredis.Redis(connection_pool=self._conn_pool)
         self._pubsub_channels: Dict[str, PubSub] = {}
 
