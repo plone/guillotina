@@ -12,6 +12,7 @@ from guillotina.component import get_adapter, get_global_components, get_utility
 from guillotina.const import ROOT_ID
 from guillotina.db.interfaces import IDatabaseManager, ITransaction, ITransactionManager, IWriter
 from guillotina.db.transaction_manager import TransactionManager
+from guillotina.exceptions import ConflictIdOnContainer
 from guillotina.interfaces import IApplication, IDatabase
 from guillotina.transactions import get_transaction
 from guillotina.utils import apply_coroutine, import_class, lazy_apply, list_or_dict_items, notice_on_error
@@ -162,20 +163,32 @@ class Database:
 
         try:
             await txn.initialize_tid()
-            root = await tm._storage.load(txn, ROOT_ID)
-            if root is not None:
-                root = app_settings["object_reader"](root)
-                root.__txn__ = txn
-                if root.__db_id__ is None:
-                    root.__db_id__ = self.__db_id__
-                    await tm._storage.store(ROOT_ID, 0, IWriter(root), root, txn)
-        except KeyError:
-            from guillotina.db.db import Root
+            try:
+                root = await tm._storage.load(txn, ROOT_ID)
+            except KeyError:
+                root = None
 
-            root = Root(self.__db_id__)
-            await tm._storage.store(ROOT_ID, 0, IWriter(root), root, txn)
-        finally:
-            await tm.commit(txn=txn)
+            if root is None:
+                from guillotina.db.db import Root
+
+                root = Root(self.__db_id__)
+                try:
+                    await tm._storage.store(ROOT_ID, None, IWriter(root), root, txn)
+                    await tm.commit(txn=txn)
+                except ConflictIdOnContainer:
+                    # The root was created by another worker during startup.
+                    await tm.abort(txn=txn)
+                return
+
+            root = app_settings["object_reader"](root)
+            root.__txn__ = txn
+            if root.__db_id__ is None:
+                root.__db_id__ = self.__db_id__
+                await tm._storage.store(ROOT_ID, root.__serial__, IWriter(root), root, txn)
+        except BaseException:
+            await tm.abort(txn=txn)
+            raise
+        await tm.commit(txn=txn)
 
     async def open(self):
         """Return a database Connection for use by application code."""

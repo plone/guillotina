@@ -161,13 +161,15 @@ SELECT count(*) FROM rows""".format(
     )
 
 
-# upsert without checking matching tids on updated object
-NAIVE_UPSERT = f"""
+INSERT_OBJECT = f"""
 INSERT INTO {{table_name}}
 (zoid, tid, state_size, part, resource, of, otid, parent_id, id, type, json, state)
 VALUES ($1::varchar({MAX_UID_LENGTH}), $2::bigint, $3::int, $4::int, $5::boolean,
         $6::varchar({MAX_UID_LENGTH}), $7::bigint, $8::varchar({MAX_UID_LENGTH}),
-        $9::text, $10::text, $11::json, $12::bytea)
+        $9::text, $10::text, $11::json, $12::bytea)"""
+COMPLETE_BLOB_STUB = (
+    INSERT_OBJECT
+    + """
 ON CONFLICT (zoid)
 DO UPDATE SET
     tid = EXCLUDED.tid,
@@ -180,17 +182,11 @@ DO UPDATE SET
     id = EXCLUDED.id,
     type = EXCLUDED.type,
     json = EXCLUDED.json,
-    state = EXCLUDED.state"""
-register_sql(
-    "UPSERT",
-    _wrap_return_count(
-        NAIVE_UPSERT
-        + """
-WHERE
-    {table_name}.tid = EXCLUDED.otid"""
-    ),
+    state = EXCLUDED.state
+WHERE {table_name}.tid = -1 AND {table_name}.type = 'stub' AND {table_name}.state IS NULL"""
 )
-register_sql("NAIVE_UPSERT", _wrap_return_count(NAIVE_UPSERT))
+register_sql("INSERT_OBJECT", _wrap_return_count(INSERT_OBJECT + " ON CONFLICT (zoid) DO NOTHING"))
+register_sql("COMPLETE_BLOB_STUB", _wrap_return_count(COMPLETE_BLOB_STUB))
 
 
 # update without checking matching tids on updated object
@@ -875,12 +871,14 @@ WHERE tablename = '{}' AND indexname = '{}_parent_id_id_key';
         if part is None:
             part = 0
 
-        update = False
-        statement_sql = self._sql.get("NAIVE_UPSERT", self.objects_table_name)
-        if not obj.__new_marker__ and obj.__serial__ is not None:
-            # we should be confident this is an object update
-            statement_sql = self._sql.get("UPDATE", self.objects_table_name)
-            update = True
+        update = old_serial is not None and not obj.__new_marker__ and obj.__serial__ is not None
+        if update:
+            statement = "UPDATE"
+        elif oid in txn._blob_stubs:
+            statement = "COMPLETE_BLOB_STUB"
+        else:
+            statement = "INSERT_OBJECT"
+        statement_sql = self._sql.get(statement, self.objects_table_name)
 
         async with self.acquire(txn, "store_object") as conn:
             try:
@@ -933,11 +931,7 @@ WHERE tablename = '{}' AND indexname = '{}_parent_id_id_key';
                         old_serial,
                         writer,
                     )
-                else:
-                    log.error(
-                        "Incorrect response count from database update. "
-                        "This should not happen. tid: {}".format(txn._tid)
-                    )
+                raise ConflictIdOnContainer("Content UID already exists")
         await txn._cache.store_object(obj, pickled)
 
     async def _txn_oid_commit_hook(self, status, oid):
@@ -1148,6 +1142,7 @@ WHERE tablename = '{}' AND indexname = '{}_parent_id_id_key';
 VALUES ($1::varchar({MAX_UID_LENGTH}), -1, 0, 0, TRUE, 'stub')""",
                     oid,
                 )
+                txn._blob_stubs.add(oid)
         sql = self._sql.get("INSERT_BLOB_CHUNK", self._blobs_table_name)
         async with self.acquire(txn, "store_blob_chunk") as conn:
             return await conn.execute(sql, bid, oid, chunk_index, data)

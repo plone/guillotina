@@ -3,12 +3,14 @@ from guillotina._cache import FACTORY_CACHE
 from guillotina._settings import app_settings
 from guillotina.api.service import Service
 from guillotina.component import get_adapter, get_multi_adapter, query_adapter, query_multi_adapter
+from guillotina.const import ROOT_ID, TRASHED_ID
 from guillotina.content import (
     create_content_in_container,
     get_all_behavior_interfaces,
     get_all_behaviors,
     get_cached_factory,
 )
+from guillotina.db.uid import MAX_UID_LENGTH
 from guillotina.directives import merged_tagged_value_dict, read_permission
 from guillotina.event import notify
 from guillotina.events import (
@@ -201,7 +203,15 @@ class DefaultPOST(Service):
 
         options = {"creators": (user,), "contributors": (user,)}
         if "uid" in data:
-            options["__uuid__"] = data.pop("uid")
+            uid = data.pop("uid")
+            if (
+                not isinstance(uid, str)
+                or not 1 <= len(uid) <= MAX_UID_LENGTH
+                or "\x00" in uid
+                or uid in (ROOT_ID, TRASHED_ID)
+            ):
+                return ErrorResponse("InvalidUID", _("Invalid content UID"), status=412)
+            options["__uuid__"] = uid
 
         # Create object
         try:

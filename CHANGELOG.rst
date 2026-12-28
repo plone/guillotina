@@ -4,7 +4,8 @@ CHANGELOG
 7.1.7 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- Reject duplicate content UIDs during creation instead of updating an existing
+  record. New content can still use an explicit, unused UID.
 
 
 7.1.6 (2026-11-25)

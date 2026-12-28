@@ -21,15 +21,17 @@ from guillotina.utils import get_current_request
 
 logger = glogging.getLogger("guillotina")
 
-# upsert without checking matching tids on updated object
-register_sql(
-    "CR_NAIVE_UPSERT",
-    f"""
+INSERT_OBJECT = f"""
 INSERT INTO {{table_name}}
 (zoid, tid, state_size, part, resource, of, otid, parent_id, id, type, state)
 VALUES ($1::varchar({MAX_UID_LENGTH}), $2::int, $3::int, $4::int, $5::boolean,
         $6::varchar({MAX_UID_LENGTH}), $7::int, $8::varchar({MAX_UID_LENGTH}),
-        $9::text, $10::text, $11::bytea)
+        $9::text, $10::text, $11::bytea)"""
+register_sql("CR_INSERT_OBJECT", INSERT_OBJECT + " ON CONFLICT (zoid) DO NOTHING RETURNING zoid")
+register_sql(
+    "CR_COMPLETE_BLOB_STUB",
+    INSERT_OBJECT
+    + """
 ON CONFLICT (zoid)
 DO UPDATE SET
     tid = EXCLUDED.tid,
@@ -42,7 +44,8 @@ DO UPDATE SET
     id = EXCLUDED.id,
     type = EXCLUDED.type,
     state = EXCLUDED.state
-RETURNING NOTHING""",
+WHERE {table_name}.tid = -1 AND {table_name}.type = 'stub' AND {table_name}.state IS NULL
+RETURNING zoid""",
 )
 
 
@@ -222,12 +225,14 @@ class CockroachStorage(pg.PostgresqlStorage):
         if part is None:
             part = 0
 
-        statement_sql = self._sql.get("CR_NAIVE_UPSERT", self._objects_table_name)
-        update = False
-        if not obj.__new_marker__ and obj.__serial__ is not None:
-            # we should be confident this is an object update
-            statement_sql = self._sql.get("CR_UPDATE", self._objects_table_name)
-            update = True
+        update = old_serial is not None and not obj.__new_marker__ and obj.__serial__ is not None
+        if update:
+            statement = "CR_UPDATE"
+        elif oid in txn._blob_stubs:
+            statement = "CR_COMPLETE_BLOB_STUB"
+        else:
+            statement = "CR_INSERT_OBJECT"
+        statement_sql = self._sql.get(statement, self._objects_table_name)
 
         async with self.acquire(txn, "store_object") as conn:
             try:
@@ -255,17 +260,18 @@ class CockroachStorage(pg.PostgresqlStorage):
                         f"asyncpg error, another operation in progress.", oid, txn, old_serial, writer
                     )
                 raise
-            if update and len(result) != 1:
-                # raise tid conflict error
-                raise TIDConflictError(
-                    f"Mismatch of tid of object being updated. This is likely "
-                    f"caused by a cache invalidation race condition and should "
-                    f"be an edge case. This should resolve on request retry.",
-                    oid,
-                    txn,
-                    old_serial,
-                    writer,
-                )
+            if len(result) != 1:
+                if update:
+                    raise TIDConflictError(
+                        "Mismatch of tid of object being updated. This is likely "
+                        "caused by a cache invalidation race condition and should "
+                        "be an edge case. This should resolve on request retry.",
+                        oid,
+                        txn,
+                        old_serial,
+                        writer,
+                    )
+                raise ConflictIdOnContainer("Content UID already exists")
         await txn._cache.store_object(obj, pickled)
 
     async def commit(self, transaction):
