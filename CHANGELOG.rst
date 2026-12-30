@@ -10,9 +10,10 @@ CHANGELOG
   Configure a shared ``G_BROKER_SIGNING_KEY`` before upgrading those workers
   together; the application does not start when they are enabled without a valid
   key. Redis also supports an authenticated TLS URL via ``G_REDIS__URL``.
-- Resolve only mounted databases during request traversal. Configure databases
-  under ``databases`` for startup mounting, or mount an existing database via
-  an authorized ``GET /@storages/{storage_id}/{db_id}`` on the current worker.
+- Mount databases of dynamic ``storages`` during request traversal only when the
+  storage reports that exact name, so a request path can no longer change the
+  connection options. Names are cached for 5 seconds: a database created by
+  another worker can take that long to be available.
 
 
 7.1.6 (2026-11-25)
