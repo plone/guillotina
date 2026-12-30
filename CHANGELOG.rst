@@ -4,7 +4,21 @@ CHANGELOG
 7.1.7 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- Replace orjson with Jiter 0.21 for HTTP, WebSocket, Redis and PostgreSQL
+  JSON. Jiter requires Python 3.11 or later. JSON responses and binary WebSocket
+  frames still use UTF-8 bytes; the renderer fallback still encodes Python
+  ``bytes`` as arrays of integers.
+- Jiter writes UTC datetimes with ``Z`` instead of ``+00:00``, writes ``Decimal``
+  as a JSON number, and reads and writes integers beyond 64 bits as Python
+  ``int`` rather than rounding or rejecting them. It can stringify supported
+  non-string mapping keys. Jiter enforces its own nesting limits.
+- Encoding now rejects non-finite floating-point values instead of writing
+  ``null``. Decoding still rejects literal ``NaN`` and ``Infinity``; a valid
+  JSON number outside the floating-point range (such as ``1e400``) can still
+  decode to infinity with Jiter. Malformed JSON still raises the standard
+  ``JSONDecodeError`` used by existing HTTP handlers. Its message includes
+  Jiter's diagnostic when available; the old parser's position fields and
+  message text are not preserved.
 
 
 7.1.6 (2026-11-25)

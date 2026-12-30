@@ -1,11 +1,10 @@
 import time
 from urllib import parse
 
-import orjson
 from jwcrypto import jwe
 from jwcrypto.common import json_encode
 
-from guillotina import configure, logger, routes, task_vars
+from guillotina import configure, json_codec, logger, routes, task_vars
 from guillotina._settings import app_settings
 from guillotina.api.service import Service
 from guillotina.auth.extractors import BasicAuthPolicy
@@ -54,7 +53,7 @@ class WebsocketGetToken(Service):
             "token": real_token,
         }
         claims.update(data)
-        payload = orjson.dumps(claims)
+        payload = json_codec.dumps(claims)
         jwetoken = jwe.JWE(payload, json_encode({"alg": "A256KW", "enc": "A256CBC-HS512"}))
         jwetoken.add_recipient(get_jwk_key())
         token = jwetoken.serialize(compact=True)
@@ -116,7 +115,7 @@ class WebsocketsView(Service):
         security = get_security_policy()
         allowed = security.check_permission(permission.id, obj)
         if not allowed:
-            return await ws.send_bytes(orjson.dumps({"error": "Not allowed"}))
+            return await ws.send_bytes(json_codec.dumps({"error": "Not allowed"}))
 
         try:
             view = query_multi_adapter((obj, self.request), method, name=view_name)
@@ -129,12 +128,12 @@ class WebsocketsView(Service):
             view = None
 
         if view is None:
-            return await ws.send_bytes(orjson.dumps({"error": "Not found", "id": frame_id}))
+            return await ws.send_bytes(json_codec.dumps({"error": "Not found", "id": frame_id}))
 
         ViewClass = view.__class__
         view_permission = get_view_permission(ViewClass)
         if not security.check_permission(view_permission, view):
-            return await ws.send_bytes(orjson.dumps({"error": "No view access", "id": frame_id}))
+            return await ws.send_bytes(json_codec.dumps({"error": "No view access", "id": frame_id}))
 
         if hasattr(view, "prepare"):
             view = (await view.prepare()) or view
@@ -148,7 +147,7 @@ class WebsocketsView(Service):
             resp = await apply_rendering(view, self.request, view_result)
 
         # Return the value, body is always encoded
-        response_object = orjson.dumps({"data": resp.body.decode("utf-8"), "id": frame_id})
+        response_object = json_codec.dumps({"data": resp.body.decode("utf-8"), "id": frame_id})
         await ws.send_bytes(response_object)
 
         # Wait for possible value
