@@ -6,6 +6,9 @@ CHANGELOG
 
 - Drop Python 3.10 support. Guillotina now requires Python 3.11 or later
   because Jiter 0.21 requires it.
+- The Docker image installs dependencies from ``requirements.txt`` again.
+  The Argon2 and CFFI pins now support Python 3.11. New password hashes use
+  the updated Argon2 library defaults; existing Argon2 hashes remain valid.
 - Replace orjson with Jiter 0.21 for HTTP, WebSocket, Redis and PostgreSQL
   JSON. JSON responses and binary WebSocket frames still use UTF-8 bytes;
   the renderer fallback still encodes Python
