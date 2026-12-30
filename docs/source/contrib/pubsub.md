@@ -13,7 +13,8 @@ applications:
 
 Set `G_BROKER_SIGNING_KEY` to a secret of 32 random bytes encoded as hex, shared
 by the trusted publishers and subscribers for this deployment. The utility
-ignores unsigned messages, so upgrade all participating workers together.
+ignores unsigned messages, so upgrade all participating workers together. The
+application does not start without a valid key.
 
 Set `G_REDIS__URL` to a `rediss://` URL with the credentials for the Redis ACL
 user when using Redis with authentication and TLS. Use a certificate trusted by

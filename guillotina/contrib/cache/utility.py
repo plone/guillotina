@@ -34,14 +34,16 @@ class CacheUtility:
         self._subscriber = None
         self._obj_driver = None  # driver for obj cache
         self._signer: Optional[SignedPayload] = None
+        cache_settings = app_settings.get("cache") or {}
+        if cache_settings.get("driver") or cache_settings.get("updates_channel"):
+            # Here and not in `initialize`, which runs in the background: a missing key must stop the startup
+            self._signer = SignedPayload(b"cache")
         self._uid = uuid.uuid4().hex
         self.initialized = False
 
     @profilable
     async def initialize(self, app=None):
         settings = app_settings["cache"]
-        if settings["driver"] or settings["updates_channel"]:
-            self._signer = SignedPayload(b"cache")
         self._memory_cache = memcache.get_memory_cache()
         if settings["driver"]:
             klass = resolve_dotted_name(settings["driver"])

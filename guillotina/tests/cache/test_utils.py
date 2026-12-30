@@ -1,3 +1,4 @@
+from importlib import import_module
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -7,6 +8,7 @@ from guillotina.contrib._signed_payload import InvalidBrokerPayload, SignedPaylo
 from guillotina.contrib.cache import serialize
 from guillotina.contrib.cache.utility import CacheUtility
 from guillotina.contrib.pubsub.utility import PubSubUtility
+from guillotina.factory.content import ApplicationRoot
 
 
 @pytest.mark.asyncio
@@ -74,17 +76,31 @@ async def test_pubsub_ignores_unsigned_messages_before_deserializing(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_remote_broker_uses_no_driver_without_signing_key(monkeypatch):
+@pytest.mark.parametrize("key", [None, "", "not hex", "81" * 16])
+@pytest.mark.parametrize(
+    "application, cache",
+    [
+        ("cache", {"driver": "guillotina.contrib.redis", "updates_channel": None}),
+        ("cache", {"driver": None, "updates_channel": "guillotina"}),
+        ("pubsub", {"driver": None, "updates_channel": None}),
+    ],
+)
+async def test_startup_fails_without_a_valid_signing_key(monkeypatch, key, application, cache):
+    monkeypatch.setitem(app_settings, "broker_signing_key", key)
+    monkeypatch.setitem(app_settings, "cache", cache)
+    settings = import_module(f"guillotina.contrib.{application}").app_settings["load_utilities"]
+    # The application startup adds every configured utility this way
+    root = ApplicationRoot(None)
+    with pytest.raises(ValueError, match="broker_signing_key"):
+        root.add_async_utility(application, settings[f"guillotina_{application}"])
+
+
+@pytest.mark.asyncio
+async def test_memory_cache_needs_no_signing_key(monkeypatch):
     monkeypatch.delitem(app_settings, "broker_signing_key", raising=False)
     monkeypatch.setitem(
-        app_settings, "cache", {"driver": "guillotina.contrib.redis", "updates_channel": None}
+        app_settings, "cache", {"driver": None, "updates_channel": None, "memory_cache_size": 209715200}
     )
     cache = CacheUtility()
-    with pytest.raises(ValueError, match="broker_signing_key"):
-        await cache.initialize()
-    assert cache._obj_driver is None
-
-    pubsub = PubSubUtility({"driver": "guillotina.contrib.redis"})
-    with pytest.raises(ValueError, match="broker_signing_key"):
-        await pubsub.initialize()
-    assert pubsub._driver is None
+    await cache.initialize()
+    assert cache.initialized

@@ -21,6 +21,9 @@ class PubSubUtility:
         self._initialized = False
         self._driver = None
         self._signer: Optional[SignedPayload] = None
+        if settings and settings.get("driver"):
+            # Here and not in `initialize`, which runs in the background: a missing key must stop the startup
+            self._signer = SignedPayload(b"pubsub")
         self._tasks = {}
 
     async def initialized(self):
@@ -31,7 +34,6 @@ class PubSubUtility:
     async def initialize(self, app=None):
         driver = self._settings["driver"]
         if driver:
-            self._signer = SignedPayload(b"pubsub")
             klass = resolve_dotted_name(driver)
             if klass is None:  # pragma: no cover
                 raise Exception(f"Invalid configuration for pubsub driver: {driver}")

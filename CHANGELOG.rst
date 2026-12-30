@@ -8,7 +8,8 @@ CHANGELOG
   record. New content can still use an explicit, unused UID.
 - Require authenticated payloads for distributed object caching and pub/sub.
   Configure a shared ``G_BROKER_SIGNING_KEY`` before upgrading those workers
-  together. Redis also supports an authenticated TLS URL via ``G_REDIS__URL``.
+  together; the application does not start when they are enabled without a valid
+  key. Redis also supports an authenticated TLS URL via ``G_REDIS__URL``.
 - Resolve only mounted databases during request traversal. Configure databases
   under ``databases`` for startup mounting, or mount an existing database via
   an authorized ``GET /@storages/{storage_id}/{db_id}`` on the current worker.
