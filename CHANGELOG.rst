@@ -4,9 +4,11 @@ CHANGELOG
 7.1.7 (unreleased)
 ------------------
 
+- Drop Python 3.10 support. Guillotina now requires Python 3.11 or later
+  because Jiter 0.21 requires it.
 - Replace orjson with Jiter 0.21 for HTTP, WebSocket, Redis and PostgreSQL
-  JSON. Jiter requires Python 3.11 or later. JSON responses and binary WebSocket
-  frames still use UTF-8 bytes; the renderer fallback still encodes Python
+  JSON. JSON responses and binary WebSocket frames still use UTF-8 bytes;
+  the renderer fallback still encodes Python
   ``bytes`` as arrays of integers.
 - Jiter writes UTC datetimes with ``Z`` instead of ``+00:00``, writes ``Decimal``
   as a JSON number, and reads and writes integers beyond 64 bits as Python
