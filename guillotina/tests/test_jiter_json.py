@@ -48,11 +48,25 @@ async def test_http_request_decodes_exact_large_integer_and_keeps_custom_loader(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", (b'{"a":}', b'{"a":NaN}', b'{"a":Infinity}'))
+@pytest.mark.parametrize(
+    "body",
+    (b'{"a":}', b'{"a":NaN}', b'{"a":Infinity}', b'{"a":[1e400]}', b'{"a":-1e400,"a":0}'),
+)
 async def test_request_preserves_json_decode_error_type(body):
     request = make_mocked_request("POST", "/", payload=body)
     with pytest.raises(json.JSONDecodeError):
         await request.json()
+
+
+@pytest.mark.asyncio
+async def test_request_preserves_multiline_json_error_location():
+    body = '{\n  "cafè": }\n'
+    request = make_mocked_request("POST", "/", payload=body.encode())
+    with pytest.raises(json.JSONDecodeError) as error:
+        await request.json()
+    assert error.value.doc == body
+    assert error.value.pos == body.index("}")
+    assert (error.value.lineno, error.value.colno) == (2, 11)
 
 
 @pytest.mark.asyncio
@@ -78,7 +92,9 @@ async def test_websocket_json_request_and_binary_response(container_requester, f
             assert await ws.receive_bytes() == b'{"data":"{\\"value\\":[]}","id":"0"}'
 
 
-@pytest.mark.parametrize("frame", [{"text": '{"a":}'}, {"bytes": b'{"a":}'}])
+@pytest.mark.parametrize(
+    "frame", [{"text": '{"a":}'}, {"bytes": b'{"a":}'}, {"text": "1e400"}, {"bytes": b"-1e400"}]
+)
 def test_websocket_invalid_json_preserves_error_type(frame):
     with pytest.raises(WebSocketJsonDecodeError):
         WebSocketMsg(frame).json

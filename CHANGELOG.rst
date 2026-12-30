@@ -15,12 +15,10 @@ CHANGELOG
   ``int`` rather than rounding or rejecting them. It can stringify supported
   non-string mapping keys. Jiter enforces its own nesting limits.
 - Encoding now rejects non-finite floating-point values instead of writing
-  ``null``. Decoding still rejects literal ``NaN`` and ``Infinity``; a valid
-  JSON number outside the floating-point range (such as ``1e400``) can still
-  decode to infinity with Jiter. Malformed JSON still raises the standard
-  ``JSONDecodeError`` used by existing HTTP handlers. Its message includes
-  Jiter's diagnostic when available; the old parser's position fields and
-  message text are not preserved.
+  ``null``. Decoding rejects literal ``NaN`` and ``Infinity`` and numbers
+  that overflow to infinity (such as ``1e400``). Malformed JSON still raises
+  the standard ``JSONDecodeError`` used by existing HTTP handlers, with the
+  document and error location when available. Diagnostic wording may differ.
 
 
 7.1.6 (2026-11-25)
