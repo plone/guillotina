@@ -17,6 +17,9 @@ without a valid key.
 Upgrade workers that share a cache or channel together. Older workers do not
 understand signed entries or messages. New workers treat old cache entries as
 misses and ignore unsigned messages; the database does not need migration.
+Ignored payloads are logged as a warning at most once a minute. They are expected
+during an upgrade or key rotation. If they continue, check that all workers use the
+same key and who can write to the broker.
 Restart workers together when rotating the key. Restrict broker network access
 to the relevant workers. For Redis authentication and TLS, see {doc}`pubsub`.
 
