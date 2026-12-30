@@ -59,6 +59,21 @@ async def test_request_preserves_json_decode_error_type(body):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("opening, closing, empty", [(b"[", b"]", b"[]"), (b'{"k":', b"}", b"{}")])
+@pytest.mark.parametrize("leaf, accepted", [(b"0", True), (b"0", False), (None, True), (None, False)])
+async def test_request_jiter_nesting_limit(opening, closing, empty, leaf, accepted):
+    # The parser can read a terminal empty container without descending into another value.
+    levels = 200 if accepted else 201
+    body = opening * levels + (empty if leaf is None else leaf) + closing * levels
+    request = make_mocked_request("POST", "/", payload=body)
+    if accepted:
+        assert await request.json() == json.loads(body)
+    else:
+        with pytest.raises(json.JSONDecodeError, match="recursion limit exceeded"):
+            await request.json()
+
+
+@pytest.mark.asyncio
 async def test_request_preserves_multiline_json_error_location():
     body = '{\n  "cafè": }\n'
     request = make_mocked_request("POST", "/", payload=body.encode())

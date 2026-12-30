@@ -13,7 +13,11 @@ CHANGELOG
 - Jiter writes UTC datetimes with ``Z`` instead of ``+00:00``, writes ``Decimal``
   as a JSON number, and reads and writes integers beyond 64 bits as Python
   ``int`` rather than rounding or rejecting them. It can stringify supported
-  non-string mapping keys. Jiter enforces its own nesting limits.
+  non-string mapping keys.
+- Jiter 0.21 decodes up to 200 nested arrays or objects around a scalar
+  value. An innermost empty array or object can be the 201st container,
+  because it contains no value to descend into. Deeper JSON raises
+  ``JSONDecodeError``.
 - Encoding now rejects non-finite floating-point values instead of writing
   ``null``. Decoding rejects literal ``NaN`` and ``Infinity`` and numbers
   that overflow to infinity (such as ``1e400``). Malformed JSON still raises
