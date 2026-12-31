@@ -9,10 +9,9 @@ from http.cookies import SimpleCookie
 from typing import Any, Dict, Iterator, List, Optional, Union
 
 import multidict
-import orjson
 from zope.interface import implementer
 
-from guillotina import task_vars
+from guillotina import json_codec, task_vars
 from guillotina.db.orm.interfaces import IBaseObject
 from guillotina.interfaces import IDefaultLayer, IRequest
 from guillotina.interfaces.content import IApplication
@@ -103,9 +102,9 @@ class WebSocketMsg:
     def json(self):
         try:
             if self.type == WebSocketMsg.TEXT:
-                return orjson.loads(self.msg["text"])
+                return json_codec.loads(self.msg["text"])
             else:
-                return orjson.loads(self.msg["bytes"])
+                return json_codec.loads(self.msg["bytes"])
         except ValueError:
             raise WebSocketJsonDecodeError()
 
@@ -557,7 +556,7 @@ class Request(object):
         bytes_body = await self.read()
         return bytes_body.decode("utf-8")
 
-    async def json(self, *, loads=orjson.loads) -> Any:  # type: ignore
+    async def json(self, *, loads=json_codec.loads) -> Any:  # type: ignore
         """Return BODY as JSON."""
         body = await self.read()
         return loads(body)

@@ -1,10 +1,9 @@
 import json
 from typing import Optional, cast
 
-import orjson
 from zope.interface.interface import InterfaceClass
 
-from guillotina import configure
+from guillotina import configure, json_codec
 from guillotina.interfaces import IResponse
 from guillotina.interfaces.security import PermissionSetting
 from guillotina.profile import profilable
@@ -79,7 +78,7 @@ class RendererJson(Renderer):
 
     def get_body(self, value) -> Optional[bytes]:
         if value is not None:
-            return orjson.dumps(value, default=guillotina_json_default)
+            return json_codec.dumps(value, default=guillotina_json_default)
         return None
 
 
@@ -91,7 +90,7 @@ class StringRenderer(Renderer):
             if isinstance(value, str):
                 value = value.encode("utf8")
             else:
-                value = orjson.dumps(value)
+                value = json_codec.dumps(value)
         return value
 
 

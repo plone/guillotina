@@ -99,7 +99,7 @@ Read more `Guillotina-Heroku <https://github.com/guillotinaweb/guillotina-heroku
 Getting started with development
 --------------------------------
 
-Using pip (requires Python >= 3.10)
+Using pip (requires Python >= 3.11)
 
 .. code-block:: shell
 

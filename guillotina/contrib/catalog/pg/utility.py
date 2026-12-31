@@ -3,9 +3,9 @@ import os
 import typing
 
 import asyncpg.exceptions
-import orjson
 from zope.interface import implementer
 
+from guillotina import json_codec
 from guillotina.api.content import DefaultGET
 from guillotina.auth.users import AnonymousUser
 from guillotina.catalog.catalog import DefaultSearchUtility
@@ -419,7 +419,7 @@ class PGSearchUtility(DefaultSearchUtility):
 
     async def _index(self, oid, writer, txn: ITransaction, table_name):
         json_dict = await writer.get_json()
-        json_value = orjson.dumps(json_dict).decode("utf-8")
+        json_value = json_codec.dumps(json_dict).decode("utf-8")
 
         statement_sql = txn.storage._sql.get("JSONB_UPDATE", table_name)
         conn = await txn.get_connection()
