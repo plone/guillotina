@@ -1,6 +1,9 @@
 """Jiter-backed JSON encoding and decoding for Guillotina's transport and storage."""
 
 import re
+from dataclasses import fields, is_dataclass
+from datetime import datetime, timedelta
+from enum import Enum
 from json import JSONDecodeError
 from math import isfinite
 from typing import Any, Callable, Optional, Union
@@ -13,9 +16,35 @@ _ERROR_LOCATION = re.compile(r" at line (\d+) column (\d+)$")
 _NUMBER_TOKENS = re.compile(rb'"[^"\\]*+(?:\\.[^"\\]*+)*+"|-?\d++(\.\d++(?:[eE][+-]?\d++)?|[eE][+-]?\d++)?')
 
 
+def _preserve_utc_offset(value: Any, depth: int = 0) -> Any:
+    # Let Jiter report excessive nesting or circular references with its usual error.
+    if depth > 200:
+        return value
+    if isinstance(value, datetime) and value.utcoffset() == timedelta(0):
+        return datetime.isoformat(value)
+    if isinstance(value, dict):
+        return {key: _preserve_utc_offset(item, depth + 1) for key, item in dict.items(value)}
+    if isinstance(value, (list, tuple)):
+        return [_preserve_utc_offset(item, depth + 1) for item in value]
+    if isinstance(value, Enum):
+        return _preserve_utc_offset(value.value, depth + 1)
+    if not isinstance(value, type) and is_dataclass(value):
+        return {
+            field.name: _preserve_utc_offset(getattr(value, field.name), depth + 1) for field in fields(value)
+        }
+    return value
+
+
 def dumps(value: Any, *, default: Optional[Callable[[Any], Any]] = None) -> bytes:
-    """Return compact UTF-8 bytes and reject non-finite numeric values."""
-    return jiter.to_json(value, fallback=default, allow_inf_nan=False)
+    """Return compact UTF-8 bytes, retaining the existing UTC datetime format."""
+    normalized = _preserve_utc_offset(value)
+    if default is None:
+        return jiter.to_json(normalized, allow_inf_nan=False)
+
+    def fallback(item: Any) -> Any:
+        return _preserve_utc_offset(default(item))
+
+    return jiter.to_json(normalized, fallback=fallback, allow_inf_nan=False)
 
 
 def loads(data: Union[bytes, str, bytearray, memoryview]) -> Any:

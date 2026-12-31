@@ -1,22 +1,21 @@
 CHANGELOG
 =========
 
-7.1.7 (unreleased)
+7.2.0 (unreleased)
 ------------------
 
-- Drop Python 3.10 support. Guillotina now requires Python 3.11 or later
-  because Jiter 0.21 requires it.
+- BREAKING CHANGE: Drop Python 3.10 support. Guillotina now requires Python
+  3.11 or later because Jiter 0.21 requires it.
 - The Docker image installs dependencies from ``requirements.txt`` again.
   The Argon2 and CFFI pins now support Python 3.11. New password hashes use
   the updated Argon2 library defaults; existing Argon2 hashes remain valid.
 - Replace orjson with Jiter 0.21 for HTTP, WebSocket, Redis and PostgreSQL
   JSON. JSON responses and binary WebSocket frames still use UTF-8 bytes;
-  the renderer fallback still encodes Python
-  ``bytes`` as arrays of integers.
-- Jiter writes UTC datetimes with ``Z`` instead of ``+00:00``, writes ``Decimal``
-  as a JSON number, and reads and writes integers beyond 64 bits as Python
-  ``int`` rather than rounding or rejecting them. It can stringify supported
-  non-string mapping keys.
+  the renderer fallback still encodes Python ``bytes`` as arrays of integers,
+  and UTC datetimes still use the ``+00:00`` offset.
+- Jiter writes ``Decimal`` as a JSON number and reads and writes integers beyond
+  64 bits as Python ``int`` rather than rounding or rejecting them. It can
+  stringify supported non-string mapping keys.
 - Jiter 0.21 decodes up to 200 nested arrays or objects around a scalar
   value. An innermost empty array or object can be the 201st container,
   because it contains no value to descend into. Deeper JSON raises

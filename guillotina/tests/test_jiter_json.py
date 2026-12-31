@@ -1,5 +1,6 @@
 import json
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -15,13 +16,27 @@ from guillotina.tests.utils import make_mocked_request
     "value,expected",
     [
         ({"data": b"\x00\xff", "name": Message("Cafè")}, b'{"data":[0,255],"name":"Caf\xc3\xa8"}'),
-        ({"time": datetime(2026, 1, 20, tzinfo=timezone.utc)}, b'{"time":"2026-01-20T00:00:00Z"}'),
+        ({"time": datetime(2026, 1, 20, tzinfo=timezone.utc)}, b'{"time":"2026-01-20T00:00:00+00:00"}'),
         ({"amount": Decimal("12.340")}, b'{"amount":12.340}'),
         ({"id": 2**64}, b'{"id":18446744073709551616}'),
     ],
 )
 def test_json_renderer_jiter_wire_format(value, expected):
     assert RendererJson(None, None).get_body(value) == expected
+
+
+def test_json_renderer_preserves_datetime_offsets_without_rewriting_strings():
+    @dataclass
+    class Entry:
+        time: datetime
+
+    utc = datetime(2026, 1, 20, microsecond=123456, tzinfo=timezone.utc)
+    offset = utc.astimezone(timezone(timedelta(hours=2)))
+    value = {"items": (Entry(utc), offset, "2026-01-20T00:00:00Z")}
+    assert RendererJson(None, None).get_body(value) == (
+        b'{"items":[{"time":"2026-01-20T00:00:00.123456+00:00"},'
+        b'"2026-01-20T02:00:00.123456+02:00","2026-01-20T00:00:00Z"]}'
+    )
 
 
 @pytest.mark.parametrize("value", (float("nan"), float("inf"), -float("inf")))
@@ -35,6 +50,7 @@ def test_plain_renderer_preserves_non_json_fast_paths():
     assert renderer.get_body(b"data") == b"data"
     assert renderer.get_body("Cafè") == "Cafè".encode()
     assert renderer.get_body({"value": [1, 2]}) == b'{"value":[1,2]}'
+    assert renderer.get_body(datetime(2026, 1, 20, tzinfo=timezone.utc)) == b'"2026-01-20T00:00:00+00:00"'
 
 
 @pytest.mark.asyncio
