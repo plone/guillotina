@@ -1,6 +1,6 @@
 Cython==0.29.24
 asyncpg>=0.28.0
-cffi==1.14.6
+cffi==2.1.1
 chardet==3.0.4
 jsonschema==4.24.1
 multidict==6.0.5
@@ -10,17 +10,16 @@ PyJWT~=2.1.0
 python-dateutil==2.8.2
 PyYaml>=5.1
 six==1.17.0
-orjson>=3,<4
+jiter>=0.21.0,<0.22
 zope.interface==5.1.0
 uvicorn==0.42.0
-argon2-cffi==18.3.0
+argon2-cffi==25.1.0
 backoff==1.10.0
 prometheus-client==0.8.0
 typing_extensions==4.14.1
 
 types-chardet==0.1.5
 types-docutils==0.17.0
-types-orjson==3.6.0
 types-python-dateutil==0.1.6
 types-pytz==2021.1.2
 types-PyYAML==5.4.6

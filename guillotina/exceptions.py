@@ -1,9 +1,9 @@
 import jsonschema
-import orjson
 from zope.interface import implementer
 from zope.interface.exceptions import Invalid  # noqa pylint: disable=W0611
 from zope.interface.interfaces import ComponentLookupError  # noqa pylint: disable=W0611
 
+from guillotina import json_codec
 from guillotina._settings import app_settings
 from guillotina.interfaces import IUnauthorized
 
@@ -202,7 +202,7 @@ class DeserializationError(Exception):
         self.errors = errors
 
     def __str__(self):
-        return "{} ({})".format(self.msg, orjson.dumps(self.json_data()))  # pylint: disable=I1101
+        return "{} ({})".format(self.msg, json_codec.dumps(self.json_data()))  # pylint: disable=I1101
 
     def json_data(self):
         return {"deserialization_errors": self.json_err_list(self.errors)}

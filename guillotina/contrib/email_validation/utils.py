@@ -2,12 +2,11 @@ import logging
 import time
 from datetime import datetime
 
-import orjson
 import pytz
 from jwcrypto import jwe
 from jwcrypto.common import json_encode
 
-from guillotina import app_settings
+from guillotina import app_settings, json_codec
 from guillotina.utils import get_jwk_key
 
 
@@ -21,7 +20,7 @@ async def generate_validation_token(data, ttl=3660):
         "exp": int(time.time() + ttl),
     }
     claims.update(data)
-    payload = orjson.dumps(claims)
+    payload = json_codec.dumps(claims)
     jwetoken = jwe.JWE(payload, json_encode({"alg": "A256KW", "enc": "A256CBC-HS512"}))
     jwetoken.add_recipient(get_jwk_key())
     token = jwetoken.serialize(compact=True)
@@ -50,7 +49,7 @@ async def extract_validation_token(jwt_token):
     except jwe.InvalidJWEData:
         logger.warn(f"Error decrypting JWT token", exc_info=True)
         return
-    json_payload = orjson.loads(payload)
+    json_payload = json_codec.loads(payload)
     if json_payload["exp"] <= int(time.time()):
         logger.warning(f"Expired token {jwt_token}", exc_info=True)
         return

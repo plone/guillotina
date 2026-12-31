@@ -1,8 +1,6 @@
 import time
 
-import orjson
-
-from guillotina import configure, metrics
+from guillotina import configure, json_codec, metrics
 from guillotina.contrib.redis import get_driver
 from guillotina.files.adapter import DBDataManager
 from guillotina.interfaces import IExternalFileStorageManager, IUploadDataManager
@@ -54,7 +52,7 @@ class RedisFileDataManager(DBDataManager):
                 self._data = {}
             else:
                 self._loaded = True
-                self._data = orjson.loads(data)
+                self._data = json_codec.loads(data)
 
     async def start(self):
         self.protect()
@@ -68,7 +66,7 @@ class RedisFileDataManager(DBDataManager):
         redis = await self.get_redis()
         key = self.get_key()
         self._data["last_activity"] = time.time()
-        value = orjson.dumps(self._data, default=guillotina_json_default)
+        value = json_codec.dumps(self._data, default=guillotina_json_default)
         with watch({"type": "get"}):
             await redis.set(key, value, expire=self._ttl)
 

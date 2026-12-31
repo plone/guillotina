@@ -30,7 +30,7 @@ lru_module = Extension("guillotina.contrib.cache.lru", sources=["guillotina/cont
 
 setup(
     name="guillotina",
-    python_requires=">=3.7.0",
+    python_requires=">=3.11",
     version=open("VERSION").read().strip(),
     description="asyncio REST API Resource database",  # noqa
     long_description=long_description,
@@ -41,10 +41,7 @@ setup(
         "License :: OSI Approved :: BSD License",
         "Intended Audience :: Developers",
         "Topic :: Internet :: WWW/HTTP",
-        "Programming Language :: Python :: 3.7",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
         "Topic :: Software Development :: Libraries :: Python Modules",
     ],
     url="https://github.com/plone/guillotina",
@@ -62,7 +59,7 @@ setup(
         "pycryptodome",
         "jwcrypto",
         "setuptools",
-        "orjson>=3,<4",
+        "jiter>=0.21.0,<0.22",
         "zope.interface",
         "pyjwt",
         "asyncpg",

@@ -6,10 +6,9 @@ from contextlib import asynccontextmanager, contextmanager
 
 import asyncpg
 import asyncpg.connection
-import orjson
 from zope.interface import implementer
 
-from guillotina import glogging, metrics
+from guillotina import glogging, json_codec, metrics
 from guillotina._settings import app_settings
 from guillotina.const import TRASHED_ID
 from guillotina.db.events import StorageCreatedEvent
@@ -868,7 +867,7 @@ WHERE tablename = '{}' AND indexname = '{}_parent_id_id_key';
             log.info(f"Large object {obj.__class__}: {len(pickled)}")
         if self._store_json:
             json_dict = await writer.get_json()
-            json = orjson.dumps(json_dict).decode("utf-8")
+            json = json_codec.dumps(json_dict).decode("utf-8")
         else:
             json = None
         part = writer.part
