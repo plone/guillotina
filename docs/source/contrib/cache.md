@@ -22,6 +22,7 @@ during an upgrade or key rotation. If they continue, check that all workers use 
 same key and who can write to the broker.
 Restart workers together when rotating the key. Restrict broker network access
 to the relevant workers. For Redis authentication and TLS, see {doc}`pubsub`.
+See {doc}`../migration/7.2` when upgrading from an earlier version.
 
 ## In Memory Cache
 
