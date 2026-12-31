@@ -1,7 +1,7 @@
 import pytest
 
 from guillotina.component import get_utility
-from guillotina.contrib.cache import CACHE_PREFIX, serialize
+from guillotina.contrib.cache import CACHE_PREFIX
 from guillotina.contrib.cache.strategy import BasicCache
 from guillotina.interfaces import ICacheUtility
 from guillotina.tests import mocks
@@ -31,11 +31,11 @@ async def test_cache_set(redis_container, guillotina_main):
     # make sure it is in redis
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
 
-    val = await driver.get(CACHE_PREFIX + "root-foo")
-    assert serialize.loads(val) == "bar"
+    assert await driver.get(CACHE_PREFIX + "root-foo") is not None
     # but also in memory
     assert util._memory_cache.get("root-foo") == "bar"
-    # and api matches..
+    # Read it back from Redis, rather than from the memory cache.
+    util._memory_cache.clear()
     assert await rcache.get(oid="foo") == "bar"
     await util.finalize(None)
 
@@ -56,7 +56,7 @@ async def test_cache_delete(redis_container, guillotina_main):
     # make sure it is in redis
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
 
-    assert serialize.loads(await driver.get(CACHE_PREFIX + "root-foo")) == "bar"
+    assert await driver.get(CACHE_PREFIX + "root-foo") is not None
     assert util._memory_cache.get("root-foo") == "bar"
     assert await rcache.get(oid="foo") == "bar"
 
@@ -83,7 +83,7 @@ async def test_cache_clear(redis_container, guillotina_main):
     # make sure it is in redis
     driver = await resolve_dotted_name("guillotina.contrib.redis").get_driver()
 
-    assert serialize.loads(await driver.get(CACHE_PREFIX + "root-foo")) == "bar"
+    assert await driver.get(CACHE_PREFIX + "root-foo") is not None
     assert util._memory_cache.get("root-foo") == "bar"
     assert await rcache.get(oid="foo") == "bar"
 

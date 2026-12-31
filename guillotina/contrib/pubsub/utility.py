@@ -1,10 +1,11 @@
 import asyncio
 import logging
 import pickle
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import backoff
 
+from guillotina.contrib._signed_payload import InvalidBrokerPayload, SignedPayload
 from guillotina.contrib.pubsub.exceptions import NoPubSubDriver
 from guillotina.profile import profilable
 from guillotina.utils import resolve_dotted_name
@@ -19,6 +20,10 @@ class PubSubUtility:
         self._subscribers = {}
         self._initialized = False
         self._driver = None
+        self._signer: Optional[SignedPayload] = None
+        if settings and settings.get("driver"):
+            # Here and not in `initialize`, which runs in the background: a missing key must stop the startup
+            self._signer = SignedPayload(b"pubsub")
         self._tasks = {}
 
     async def initialized(self):
@@ -56,6 +61,9 @@ class PubSubUtility:
         await asyncio.sleep(0.1)
 
     async def real_subscribe(self, channel, channel_name):
+        signer = self._signer
+        if signer is None:
+            raise NoPubSubDriver()
         while channel_name in self._subscribers:
             try:
                 if channel is None:
@@ -67,7 +75,9 @@ class PubSubUtility:
                 async for msg in channel:
                     try:
                         try:
-                            data = pickle.loads(msg)
+                            data = pickle.loads(signer.verify(channel_name, msg))
+                        except InvalidBrokerPayload:
+                            continue
                         except (TypeError, pickle.UnpicklingError):
                             logger.warning("Invalid pubsub message", exc_info=True)
                             continue
@@ -115,5 +125,6 @@ class PubSubUtility:
                 del self._subscribers[channel_name]
 
     async def publish(self, channel_name: str, rid: str, data: Any):
-        if self._driver is not None:
-            await self._driver.publish(channel_name, pickle.dumps({"ruid": rid, "data": data}))
+        if self._driver is not None and self._signer is not None:
+            payload = self._signer.sign(channel_name, pickle.dumps({"ruid": rid, "data": data}))
+            await self._driver.publish(channel_name, payload)

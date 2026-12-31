@@ -79,6 +79,26 @@ async def test_get_guillotina(container_requester):
         assert len(response["items"]) == 0
 
 
+async def test_create_content_preserves_existing_content_on_uid_conflict(container_requester):
+    async with container_requester as requester:
+        path = "/db/guillotina"
+        uid = "imported-content-uid"
+        data = {"@type": "Item", "uid": uid, "id": "original", "title": "Original"}
+        response, status = await requester("POST", path, data=json.dumps(data))
+        assert status == 201
+        assert response["@uid"] == uid
+
+        data.update(id="new", title="New")
+        _, status = await requester("POST", path, data=json.dumps(data))
+        assert status == 409
+
+        response, status = await requester("GET", f"{path}/original")
+        assert status == 200
+        assert response["title"] == "Original"
+        _, status = await requester("GET", f"{path}/new")
+        assert status == 404
+
+
 async def test_get_contenttypes(container_requester):
     """Check list of content types."""
     async with container_requester as requester:

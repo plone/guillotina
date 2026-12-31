@@ -4,6 +4,25 @@
 
 By default it does not provide any cache, if you want to use it you need to add different configurations:
 
+## Distributed cache setup and upgrades
+
+For Redis/Memcached object caches and pub/sub invalidations, set
+`G_BROKER_SIGNING_KEY` to a secret of 32 random bytes encoded as hex. Supply the
+same key to every trusted worker sharing a cache or invalidation channel, and
+use a different key in separate deployments. Keep the key outside the broker
+and inject it through your deployment's secret configuration. A memory-only
+cache without pub/sub needs no key. Otherwise the application does not start
+without a valid key.
+
+Upgrade workers that share a cache or channel together. Older workers do not
+understand signed entries or messages. New workers treat old cache entries as
+misses and ignore unsigned messages; the database does not need migration.
+Ignored payloads are logged as a warning at most once a minute. They are expected
+during an upgrade or key rotation. If they continue, check that all workers use the
+same key and who can write to the broker.
+Restart workers together when rotating the key. Restrict broker network access
+to the relevant workers. For Redis authentication and TLS, see {doc}`pubsub`.
+See {doc}`../migration/7.2` when upgrading from an earlier version.
 
 ## In Memory Cache
 

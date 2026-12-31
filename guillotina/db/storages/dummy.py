@@ -65,7 +65,7 @@ class DummyStorage(BaseStorage):  # type: ignore
 
     def get_txn(self, txn):
         if not getattr(txn, "_db_txn", None):
-            txn._db_txn = {"added": {}, "removed": []}
+            txn._db_txn = {"added": {}, "new": set(), "removed": []}
         return txn._db_txn
 
     async def store(self, oid, old_serial, writer, obj, txn):
@@ -98,7 +98,10 @@ class DummyStorage(BaseStorage):  # type: ignore
             "children": existing.get("children", {}),
             "ofs": existing.get("ofs", {}),
         }
-        self.get_txn(txn)["added"][oid] = tobj
+        pending = self.get_txn(txn)
+        if old_serial is None or obj.__new_marker__ or obj.__serial__ is None:
+            pending["new"].add(oid)
+        pending["added"][oid] = tobj
         await txn._cache.store_object(obj, p)
         return txn._tid, len(p)
 
@@ -106,7 +109,10 @@ class DummyStorage(BaseStorage):  # type: ignore
         self.get_txn(txn)["removed"].append(oid)
 
     async def commit(self, transaction):
-        for oid, element in self.get_txn(transaction)["added"].items():
+        pending = self.get_txn(transaction)
+        if pending["new"].intersection(self._db):
+            raise ConflictIdOnContainer("Content UID already exists")
+        for oid, element in pending["added"].items():
             if oid in self._db and self._db[oid]["parent_id"] != element["parent_id"]:
                 # can move object move, we need to cleanup here...
                 old_parent_ob = self._db[self._db[oid]["parent_id"]]

@@ -4,7 +4,7 @@ import sys
 import time
 import warnings
 from collections import OrderedDict
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Set, Union
 
 from typing_extensions import TypedDict
 from zope.interface import implementer
@@ -19,6 +19,7 @@ from guillotina.db.interfaces import ITransaction, ITransactionCache, IWriter
 from guillotina.db.orm.interfaces import IBaseObject
 from guillotina.exceptions import (
     ConflictError,
+    ConflictIdOnContainer,
     ReadOnlyError,
     RestartCommit,
     TIDConflictError,
@@ -183,6 +184,7 @@ class Transaction:
         self.added_children = {}
         self.modified = {}
         self.deleted = {}
+        self._blob_stubs: Set[str] = set()
 
         # List of (hook, args, kws) tuples added by addBeforeCommitHook().
         self._before_commit = []
@@ -316,6 +318,8 @@ class Transaction:
 
         obj.__uuid__ = oid
         if new or obj.__new_marker__:
+            if oid in self.modified or (oid in self.added and self.added[oid] is not obj):
+                raise ConflictIdOnContainer("Content UID already exists")
             if obj.__parent__ is not None and hasattr(obj, "id"):
                 self.added_children[(obj.__parent__.__uuid__, obj.id)] = obj.__uuid__
             self.added[oid] = obj
@@ -509,6 +513,7 @@ class Transaction:
         self.added_children = {}
         self.modified = {}
         self.deleted = {}
+        self._blob_stubs.clear()
         self._db_txn = None
 
     # Inspection

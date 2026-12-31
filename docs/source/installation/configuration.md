@@ -72,6 +72,11 @@ storages:
 
 Notice how it's missing the database part of the dsn.
 
+Every database the storage can list is available at `/<database name>`. Each worker mounts
+it on the first request, without authentication, and creates the Guillotina tables if they
+are missing. Use a database server, or a user, dedicated to Guillotina. The list of names is
+cached for 5 seconds, so a database created by another worker can take that long to appear.
+
 ## Static files
 
 ```yaml

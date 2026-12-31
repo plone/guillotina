@@ -59,6 +59,7 @@ async def storage_create_db(context, request):
     name = data["name"]
     assert name == re.escape(name)
     await factory.create(data["name"])
+    context.storage_databases.forget()
 
 
 @configure.service(
@@ -80,6 +81,7 @@ async def delete_db(context, request):
     factory = get_adapter(context, IDatabaseManager, name=manager, args=[config])
     assert request.matchdict["db_id"] in await factory.get_names()
     await factory.delete(request.matchdict["db_id"])
+    context.storage_databases.forget()
 
 
 @configure.service(
@@ -100,5 +102,7 @@ async def get_db(context, request):
     manager = config.get("type", config["storage"])
     factory = get_adapter(context, IDatabaseManager, name=manager, args=[config])
     db_id = request.matchdict["db_id"]
+    if db_id not in await factory.get_names():
+        raise HTTPNotFound(content={"reason": "Database is not available in this storage"})
     db = await factory.get_database(db_id)
     return {"id": db.id, "storage_id": storage_id, "type": config["storage"]}

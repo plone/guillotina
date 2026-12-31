@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import pickle
 import uuid
 from sys import getsizeof
 from typing import List, Optional
@@ -9,6 +8,7 @@ import asyncpg
 
 from guillotina import app_settings
 from guillotina.component import query_utility
+from guillotina.contrib._signed_payload import InvalidBrokerPayload, SignedPayload
 from guillotina.contrib.cache import CACHE_PREFIX, memcache, serialize
 from guillotina.contrib.cache.lru import LRU
 from guillotina.exceptions import NoPubSubUtility
@@ -33,13 +33,18 @@ class CacheUtility:
         self._ignored_tids = []
         self._subscriber = None
         self._obj_driver = None  # driver for obj cache
+        self._signer: Optional[SignedPayload] = None
+        cache_settings = app_settings.get("cache") or {}
+        if cache_settings.get("driver") or cache_settings.get("updates_channel"):
+            # Here and not in `initialize`, which runs in the background: a missing key must stop the startup
+            self._signer = SignedPayload(b"cache")
         self._uid = uuid.uuid4().hex
         self.initialized = False
 
     @profilable
     async def initialize(self, app=None):
-        self._memory_cache = memcache.get_memory_cache()
         settings = app_settings["cache"]
+        self._memory_cache = memcache.get_memory_cache()
         if settings["driver"]:
             klass = resolve_dotted_name(settings["driver"])
             if klass is not None:
@@ -55,7 +60,7 @@ class CacheUtility:
 
     async def finalize(self, app):
         settings = app_settings["cache"]
-        if self._subscriber is not None:
+        if self._subscriber is not None and settings["updates_channel"]:
             try:
                 await self._subscriber.unsubscribe(settings["updates_channel"], self._uid)
             except (asyncio.CancelledError, RuntimeError):
@@ -67,18 +72,24 @@ class CacheUtility:
 
     # Get a object from cache
     async def get(self, key):
+        if not self.initialized:
+            return None
         try:
             if key in self._memory_cache:
                 logger.debug("Retrieved {} from memory cache".format(key))
                 return self._memory_cache[key]
-            if self._obj_driver is not None:
-                val = await self._obj_driver.get(CACHE_PREFIX + key)
+            if self._obj_driver is not None and self._signer is not None:
+                remote_key = CACHE_PREFIX + key
+                val = await self._obj_driver.get(remote_key)
                 if val is not None:
                     logger.debug("Retrieved {} from redis cache".format(key))
-                    val = serialize.loads(val)
+                    val = serialize.loads(self._signer.verify(remote_key, val))
                     size = self.get_size(val)
                     self._memory_cache.set(key, val, size)
                     return val
+        except InvalidBrokerPayload:
+            # Unsigned values from earlier releases expire as ordinary cache misses.
+            return None
         except Exception:
             logger.warning("Error getting cache value", exc_info=True)
 
@@ -96,6 +107,8 @@ class CacheUtility:
 
     # Set a object from cache
     async def set(self, keys, value, ttl=None):
+        if not self.initialized:
+            return
         if not isinstance(keys, list):
             keys = [keys]
         size = self.get_size(value)
@@ -104,9 +117,10 @@ class CacheUtility:
                 self._memory_cache.set(key, value, size)
                 if ttl is None:
                     ttl = self._settings.get("ttl", 3600)
-                if self._obj_driver is not None:
-                    stored_value = serialize.dumps(value)
-                    await self._obj_driver.set(CACHE_PREFIX + key, stored_value, expire=ttl)
+                if self._obj_driver is not None and self._signer is not None:
+                    remote_key = CACHE_PREFIX + key
+                    stored_value = self._signer.sign(remote_key, serialize.dumps(value))
+                    await self._obj_driver.set(remote_key, stored_value, expire=ttl)
                 logger.debug("set {} in cache".format(key))
             except Exception:
                 logger.warning("Error setting cache value", exc_info=True)
@@ -145,19 +159,13 @@ class CacheUtility:
     @profilable
     # Called by the subscription to invalidations
     async def invalidate(self, *, data=None, sender=None):
-        if isinstance(data, (bytes, str)):
-            try:
-                data = serialize.loads(data)
-            except (TypeError, pickle.UnpicklingError):
-                logger.warning("Invalid message")
-                return
-
-        assert isinstance(data, dict)
-        assert "tid" in data
-        assert "keys" in data
-        if data["tid"] in self._ignored_tids:
+        if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
+            logger.warning("Invalid cache invalidation message")
+            return
+        tid = data.get("tid")
+        if tid in self._ignored_tids:
             # on the same thread, ignore this sucker...
-            self._ignored_tids.remove(data["tid"])
+            self._ignored_tids.remove(tid)
             return
 
         for key in data["keys"]:

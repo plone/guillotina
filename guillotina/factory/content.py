@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import typing
 from concurrent.futures import ThreadPoolExecutor
 
@@ -12,12 +13,92 @@ from guillotina.component import get_adapter, get_global_components, get_utility
 from guillotina.const import ROOT_ID
 from guillotina.db.interfaces import IDatabaseManager, ITransaction, ITransactionManager, IWriter
 from guillotina.db.transaction_manager import TransactionManager
+from guillotina.exceptions import ConflictIdOnContainer
 from guillotina.interfaces import IApplication, IDatabase
+from guillotina.response import HTTPServiceUnavailable
 from guillotina.transactions import get_transaction
 from guillotina.utils import apply_coroutine, import_class, lazy_apply, list_or_dict_items, notice_on_error
 
 
 logger = logging.getLogger("guillotina")
+
+
+class StorageDatabases:
+    """
+    Mount the databases of the configured storages the first time they are requested.
+
+    This runs during traversal, before authentication. The requested name is only
+    compared with the names each storage reports, so it never becomes part of a
+    connection string by itself, and unknown names or failures do not open a
+    connection per request.
+    """
+
+    names_ttl = 5
+    retry_after = 5
+
+    def __init__(self, root: "ApplicationRoot"):
+        self._root = root
+        self._lock: typing.Optional[asyncio.Lock] = None
+        self.forget()
+
+    def forget(self) -> None:
+        """Look up the names again on the next request"""
+        self._configs: typing.Dict[str, typing.Dict] = {}
+        self._expires = 0.0
+        # Database name, or None when the names could not be read -> when to try again
+        self._retry_at: typing.Dict[typing.Optional[str], float] = {}
+
+    def _is_known_missing(self, name: str) -> bool:
+        return time.monotonic() < self._expires and name not in self._configs
+
+    def _check_available(self, name: str) -> None:
+        now = time.monotonic()
+        if any(now < self._retry_at.get(key, 0) for key in (None, name)):
+            raise HTTPServiceUnavailable(content={"reason": "Database storage is not available"})
+
+    def _failed(self, name: typing.Optional[str]) -> HTTPServiceUnavailable:
+        logger.error("Error resolving a database from the configured storages", exc_info=True)
+        self._retry_at[name] = time.monotonic() + self.retry_after
+        return HTTPServiceUnavailable(content={"reason": "Database storage is not available"})
+
+    def _get_manager(self, config: typing.Dict) -> IDatabaseManager:
+        name = config.get("type", config["storage"])
+        return get_adapter(self._root, IDatabaseManager, name=name, args=[config])
+
+    async def _load_names(self) -> None:
+        configs: typing.Dict[str, typing.Dict] = {}
+        for _, config in list_or_dict_items(app_settings["storages"]):
+            for name in await self._get_manager(config).get_names():
+                configs.setdefault(name, config)
+        self._configs = configs
+        self._expires = time.monotonic() + self.names_ttl
+
+    async def mount(self, name: str) -> typing.Optional[IDatabase]:
+        if not app_settings["storages"] or self._is_known_missing(name):
+            return None
+        self._check_available(name)
+
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            # Another request may have resolved it while this one was waiting
+            if name in self._root:
+                return self._root[name]
+            if self._is_known_missing(name):
+                return None
+            self._check_available(name)
+
+            try:
+                # Also when the name is known: another worker may have deleted it
+                await self._load_names()
+            except Exception as exc:
+                raise self._failed(None) from exc
+            if name not in self._configs:
+                return None
+            try:
+                return await self._get_manager(self._configs[name]).get_database(name)
+            except Exception as exc:
+                raise self._failed(name) from exc
 
 
 @implementer(IApplication)
@@ -31,6 +112,7 @@ class ApplicationRoot:  # type: ignore
         self._async_utilities = {}
         self._loop = loop
         self._executor = None
+        self.storage_databases = StorageDatabases(self)
 
     @property
     def executor(self):
@@ -127,13 +209,8 @@ class ApplicationRoot:  # type: ignore
     async def async_get(self, key, default=None, suppress_events=True):
         if key in self._items:
             return self._items[key]
-        # check configured storages, see if there is a database registered under this name...
-        for _, config in list_or_dict_items(app_settings["storages"]):
-            manager = config.get("type", config["storage"])
-            factory = get_adapter(self, IDatabaseManager, name=manager, args=[config])
-            if await factory.exists(key):
-                return await factory.get_database(key)
-        return default
+        database = await self.storage_databases.mount(key)
+        return default if database is None else database
 
 
 @implementer(IDatabase)
@@ -162,20 +239,32 @@ class Database:
 
         try:
             await txn.initialize_tid()
-            root = await tm._storage.load(txn, ROOT_ID)
-            if root is not None:
-                root = app_settings["object_reader"](root)
-                root.__txn__ = txn
-                if root.__db_id__ is None:
-                    root.__db_id__ = self.__db_id__
-                    await tm._storage.store(ROOT_ID, 0, IWriter(root), root, txn)
-        except KeyError:
-            from guillotina.db.db import Root
+            try:
+                root = await tm._storage.load(txn, ROOT_ID)
+            except KeyError:
+                root = None
 
-            root = Root(self.__db_id__)
-            await tm._storage.store(ROOT_ID, 0, IWriter(root), root, txn)
-        finally:
-            await tm.commit(txn=txn)
+            if root is None:
+                from guillotina.db.db import Root
+
+                root = Root(self.__db_id__)
+                try:
+                    await tm._storage.store(ROOT_ID, None, IWriter(root), root, txn)
+                    await tm.commit(txn=txn)
+                except ConflictIdOnContainer:
+                    # The root was created by another worker during startup.
+                    await tm.abort(txn=txn)
+                return
+
+            root = app_settings["object_reader"](root)
+            root.__txn__ = txn
+            if root.__db_id__ is None:
+                root.__db_id__ = self.__db_id__
+                await tm._storage.store(ROOT_ID, root.__serial__, IWriter(root), root, txn)
+        except BaseException:
+            await tm.abort(txn=txn)
+            raise
+        await tm.commit(txn=txn)
 
     async def open(self):
         """Return a database Connection for use by application code."""

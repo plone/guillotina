@@ -2,6 +2,7 @@ import asyncio
 import gc
 import json
 import os
+import secrets
 import time
 import traceback
 from unittest import mock
@@ -33,6 +34,7 @@ from guillotina.utils.asyncio import cancel_tasks
 
 _dir = os.path.dirname(os.path.realpath(__file__))
 _UNFINISHED_TASKS = []
+_TEST_BROKER_KEY = secrets.token_hex(32)
 
 DATABASE = os.environ.get("DATABASE", "DUMMY")
 DB_SCHEMA = os.environ.get("DB_SCHEMA", "public")
@@ -47,6 +49,7 @@ annotations = {
 
 
 def base_settings_configurator(settings):
+    settings["broker_signing_key"] = _TEST_BROKER_KEY
     settings["load_utilities"]["catalog"] = {
         "provides": "guillotina.interfaces.ICatalogUtility",
         "factory": "guillotina.catalog.catalog.DefaultSearchUtility",

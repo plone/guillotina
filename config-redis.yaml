@@ -1,4 +1,5 @@
 ---
+# Set G_BROKER_SIGNING_KEY to 32 random bytes encoded as hex before starting.
 debug: true
 applications:
   - guillotina.contrib.redis
